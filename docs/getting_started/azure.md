@@ -102,7 +102,7 @@ spec:
 
 `kops update cluster` keeps the current number of nodes of an instance group while it is between `minSize` and `maxSize`. With `--target=terraform`, Terraform ignores changes to the number of nodes of an instance group whose `minSize` and `maxSize` differ.
 
-When an instance group has no nodes, Cluster Autoscaler does not know its node labels and taints.
+When an instance group has no nodes, Cluster Autoscaler reads its taints from the VM Scale Set tags, but does not know its node labels.
 
 ## Managed Identities
 
