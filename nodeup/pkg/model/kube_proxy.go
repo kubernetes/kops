@@ -38,7 +38,7 @@ type KubeProxyBuilder struct {
 var _ fi.NodeupModelBuilder = &KubeProxyBuilder{}
 
 // Build is responsible for building the kube-proxy manifest
-// @TODO we should probably change this to a daemonset in the future and follow the kubeadm path
+// TODO we should probably change this to a daemonset in the future and follow the kubeadm path
 func (b *KubeProxyBuilder) Build(c *fi.NodeupModelBuilderContext) error {
 	if b.NodeupConfig.KubeProxy == nil {
 		klog.V(2).Infof("Kube-proxy is disabled, will not create configuration for it.")
@@ -209,7 +209,7 @@ func (b *KubeProxyBuilder) buildPod() (*v1.Pod, error) {
 	}
 	{
 		kubemanifest.AddHostPathMapping(pod, container, "kubeconfig", "/var/lib/kube-proxy")
-		// @note: mapping the host modules directory to fix the missing ipvs kernel module
+		// mapping the host modules directory to fix the missing ipvs kernel module
 		kubemanifest.AddHostPathMapping(pod, container, "modules", "/lib/modules")
 
 		// Map SSL certs from host: /usr/share/ca-certificates -> /etc/ssl/certs

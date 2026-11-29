@@ -112,7 +112,7 @@ func (t *LaunchTemplate) buildRootDevice(cloud awsup.AWSCloud) (map[string]*Bloc
 		return map[string]*BlockDeviceMapping{}, nil
 	}
 
-	// @step: resolve the image ami
+	// resolve the image ami
 	img, err := cloud.ResolveImage(image)
 	if err != nil {
 		return nil, fmt.Errorf("unable to resolve image: %q: %v", image, err)

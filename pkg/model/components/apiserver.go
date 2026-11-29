@@ -54,9 +54,9 @@ func (b *KubeAPIServerOptionsBuilder) BuildOptions(cluster *kops.Cluster) error 
 		c.APIServerCount = new(int32(count))
 	}
 
-	// @question: should the question every be able to set this?
+	// should the question every be able to set this?
 	if c.StorageBackend == nil {
-		// @note: we can use the first version as we enforce both running the same versions.
+		// we can use the first version as we enforce both running the same versions.
 		// albeit feels a little weird to do this
 		sem, err := semver.Parse(strings.TrimPrefix(clusterSpec.EtcdClusters[0].Version, "v"))
 		if err != nil {

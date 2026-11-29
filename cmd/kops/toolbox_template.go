@@ -113,13 +113,13 @@ func NewCmdToolboxTemplate(f commandutils.Factory, out io.Writer) *cobra.Command
 
 // RunToolBoxTemplate is the action for the command
 func RunToolBoxTemplate(f commandutils.Factory, out io.Writer, options *ToolboxTemplateOptions) error {
-	// @step: read in the configuration if any
+	// read in the configuration if any
 	context, err := newTemplateContext(options.configPath, options.values, options.stringValues)
 	if err != nil {
 		return err
 	}
 
-	// @step: set clusterName from template's values or cli flag
+	// set clusterName from template's values or cli flag
 	value, ok := context["clusterName"].(string)
 	if ok {
 		options.ClusterName = value
@@ -127,7 +127,7 @@ func RunToolBoxTemplate(f commandutils.Factory, out io.Writer, options *ToolboxT
 		context["clusterName"] = options.ClusterName
 	}
 
-	// @check if we are just rendering the config value
+	// check if we are just rendering the config value
 	if options.configValue != "" {
 		v, found := context[options.configValue]
 		switch found {
@@ -139,7 +139,7 @@ func RunToolBoxTemplate(f commandutils.Factory, out io.Writer, options *ToolboxT
 		return nil
 	}
 
-	// @step: expand the list of templates into a list of files to render
+	// expand the list of templates into a list of files to render
 	var templates []string
 	for _, x := range options.templatePath {
 		list, err := expandFiles(utils.ExpandPath(x))
@@ -170,7 +170,7 @@ func RunToolBoxTemplate(f commandutils.Factory, out io.Writer, options *ToolboxT
 		return fmt.Errorf("error loading channel %q: %v", options.channel, err)
 	}
 
-	// @step: render each of the templates, splitting on the documents
+	// render each of the templates, splitting on the documents
 	r := templater.NewTemplater(channel)
 	var documents []string
 	for _, x := range templates {
@@ -183,7 +183,7 @@ func RunToolBoxTemplate(f commandutils.Factory, out io.Writer, options *ToolboxT
 		if err != nil {
 			return fmt.Errorf("unable to render template: %s, error: %s", x, err)
 		}
-		// @check if the content is zero ignore it
+		// check if the content is zero ignore it
 		if len(rendered) <= 0 {
 			continue
 		}
@@ -212,7 +212,7 @@ func RunToolBoxTemplate(f commandutils.Factory, out io.Writer, options *ToolboxT
 	content := strings.Join(documents, "---\n")
 
 	iowriter := out
-	// @check if we are writing to a file rather than stdout
+	// check if we are writing to a file rather than stdout
 	if options.outputPath != "" {
 		w, err := os.OpenFile(utils.ExpandPath(options.outputPath), os.O_RDWR|os.O_TRUNC|os.O_CREATE, 0o660)
 		if err != nil {
@@ -271,16 +271,16 @@ func newTemplateContext(files []string, values []string, stringValues []string) 
 
 // expandFiles is responsible for resolving any references to directories
 func expandFiles(path string) ([]string, error) {
-	// @check if the path is a directory, if not we can return straight away
+	// check if the path is a directory, if not we can return straight away
 	stat, err := os.Stat(path)
 	if err != nil {
 		return nil, err
 	}
-	// @check if not a directory and return as is
+	// check if not a directory and return as is
 	if !stat.IsDir() {
 		return []string{path}, nil
 	}
-	// @step: iterate the directory and get all the files
+	// iterate the directory and get all the files
 	var list []string
 	if err := filepath.Walk(path, func(path string, f os.FileInfo, err error) error {
 		if f.IsDir() {

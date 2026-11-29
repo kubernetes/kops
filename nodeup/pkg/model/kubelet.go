@@ -161,10 +161,10 @@ func (b *KubeletBuilder) Build(c *fi.NodeupModelBuilderContext) error {
 	}
 
 	{
-		// @TODO Extract to common function?
+		// TODO Extract to common function?
 		assetName := "kubelet"
 		assetPath := ""
-		// @TODO make Find call to an interface, we cannot mock out this function because it finds a file on disk
+		// TODO make Find call to an interface, we cannot mock out this function because it finds a file on disk
 		asset, err := b.Assets.Find(assetName, assetPath)
 		if err != nil {
 			return fmt.Errorf("trying to locate asset %q: %v", assetName, err)

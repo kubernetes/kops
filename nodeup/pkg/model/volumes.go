@@ -35,16 +35,16 @@ var _ fi.NodeupModelBuilder = &VolumesBuilder{}
 
 // Build is responsible for handling the mounting additional volumes onto the instance
 func (b *VolumesBuilder) Build(c *fi.NodeupModelBuilderContext) error {
-	// @step: check if the instancegroup has any volumes to mount
+	// check if the instancegroup has any volumes to mount
 	if !b.UseVolumeMounts() {
 		klog.V(1).Info("Skipping the volume builder, no volumes defined for this instancegroup")
 
 		return nil
 	}
 
-	// @step: iterate the volume mounts and attempt to mount the devices
+	// iterate the volume mounts and attempt to mount the devices
 	for _, x := range b.NodeupConfig.VolumeMounts {
-		// @check the directory exists, else create it
+		// check the directory exists, else create it
 		if err := b.EnsureDirectory(x.Path); err != nil {
 			return fmt.Errorf("failed to ensure the directory: %s, error: %w", x.Path, err)
 		}
@@ -54,7 +54,7 @@ func (b *VolumesBuilder) Build(c *fi.NodeupModelBuilderContext) error {
 			Interface: mount.New(""),
 		}
 
-		// @check if the device is already mounted
+		// check if the device is already mounted
 		if found, err := b.IsMounted(m, x.Device, x.Path); err != nil {
 			return fmt.Errorf("failed to check if device %q is mounted, error: %w", x.Device, err)
 		} else if found {

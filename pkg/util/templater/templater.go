@@ -43,7 +43,7 @@ func NewTemplater(channel *kops.Channel) *Templater {
 
 // Render is responsible for actually rendering the template
 func (r *Templater) Render(content string, context map[string]interface{}, snippets map[string]string, failOnMissing bool) (rendered string, err error) {
-	// @step: create the template
+	// create the template
 	tm := template.New(templateName)
 	if _, err = tm.Funcs(r.templateFuncsMap(tm)).Parse(content); err != nil {
 		return
@@ -52,7 +52,7 @@ func (r *Templater) Render(content string, context map[string]interface{}, snipp
 		tm.Option("missingkey=error")
 	}
 
-	// @step: add the snippits into the mix
+	// add the snippits into the mix
 	for filename, snippet := range snippets {
 		if filename == templateName {
 			return "", fmt.Errorf("snippet cannot have the same name as the template: %s", filename)
@@ -62,7 +62,7 @@ func (r *Templater) Render(content string, context map[string]interface{}, snipp
 		}
 	}
 
-	// @step: render the actual template
+	// render the actual template
 	writer := new(bytes.Buffer)
 	defer func() {
 		if r := recover(); r != nil {
@@ -81,16 +81,16 @@ func indentContent(indent int, content string) string {
 	var b bytes.Buffer
 	length := len(strings.Split(content, "\n")) - 1
 	for i, x := range strings.Split(content, "\n") {
-		// @check if the length of the line is zero and set spacer
+		// check if the length of the line is zero and set spacer
 		spacer := indent
 		if i == 0 || len(x) <= 0 {
 			spacer = 0
 		}
-		// @step: write the line to the buffer
+		// write the line to the buffer
 		line := fmt.Sprintf("%"+fmt.Sprintf("%d", spacer)+"s%s", "", x)
 		b.WriteString(line)
 
-		// @check if we need a newline
+		// check if we need a newline
 		if i < length {
 			b.WriteString("\n")
 		}

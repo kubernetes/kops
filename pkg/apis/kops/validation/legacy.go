@@ -100,7 +100,7 @@ func ValidateCluster(c *kops.Cluster, strict bool, vfsContext *vfs.VFSContext) f
 		}
 	}
 
-	// @check the custom kubedns options are valid
+	// check the custom kubedns options are valid
 	if c.Spec.KubeDNS != nil {
 		if c.Spec.KubeDNS.ServerIP != "" {
 			address := c.Spec.KubeDNS.ServerIP
@@ -121,7 +121,7 @@ func ValidateCluster(c *kops.Cluster, strict bool, vfsContext *vfs.VFSContext) f
 				}
 			}
 
-			// @ check that NodeLocalDNS addon is configured correctly
+			// check that NodeLocalDNS addon is configured correctly
 			if c.Spec.KubeDNS.NodeLocalDNS != nil && fi.ValueOf(c.Spec.KubeDNS.NodeLocalDNS.Enabled) {
 				if c.Spec.KubeDNS.Provider != "CoreDNS" && c.Spec.KubeDNS.Provider != "" {
 					allErrs = append(allErrs, field.Forbidden(fieldSpec.Child("kubeDNS", "provider"), "KubeDNS provider must be set to CoreDNS if NodeLocalDNS addon is enabled"))
@@ -131,14 +131,14 @@ func ValidateCluster(c *kops.Cluster, strict bool, vfsContext *vfs.VFSContext) f
 			}
 		}
 
-		// @check the nameservers are valid
+		// check the nameservers are valid
 		for i, x := range c.Spec.KubeDNS.UpstreamNameservers {
 			if ip := net.ParseIP(x); ip == nil {
 				allErrs = append(allErrs, field.Invalid(fieldSpec.Child("kubeDNS", "upstreamNameservers").Index(i), x, "Invalid nameserver given, should be a valid ip address"))
 			}
 		}
 
-		// @check the stubdomain if any
+		// check the stubdomain if any
 		for domain, nameservers := range c.Spec.KubeDNS.StubDomains {
 			if len(nameservers) <= 0 {
 				allErrs = append(allErrs, field.Invalid(fieldSpec.Child("kubeDNS", "stubDomains").Key(domain), domain, "No nameservers specified for the stub domain"))

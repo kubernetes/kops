@@ -313,7 +313,7 @@ func awsValidateMixedInstancesPolicy(path *field.Path, spec *kops.MixedInstances
 
 		hasGPU := mainMachineTypeInfo.GPU
 
-		// @step: check the instance types are valid
+		// check the instance types are valid
 		for i, instanceTypes := range spec.Instances {
 			fld := path.Child("instances").Index(i)
 			errs = append(errs, awsValidateInstanceTypeAndImage(path.Child("instances").Index(i), path.Child("image"), instanceTypes, ig.Spec.Image, cloud)...)

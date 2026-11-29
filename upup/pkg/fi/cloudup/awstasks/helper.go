@@ -47,7 +47,7 @@ func buildEphemeralDevices(cloud awsup.AWSCloud, machineType ec2types.InstanceTy
 func buildAdditionalDevices(volumes []*BlockDeviceMapping) (map[string]*BlockDeviceMapping, error) {
 	devices := make(map[string]*BlockDeviceMapping)
 
-	// @step: iterate the volumes and create devices from them
+	// iterate the volumes and create devices from them
 	for _, x := range volumes {
 		if x.DeviceName == nil {
 			return nil, errors.New("DeviceName not set for volume")

@@ -32,7 +32,7 @@ func (r *Templater) templateFuncsMap(tm *template.Template) template.FuncMap {
 	funcs := sprig.TxtFuncMap()
 
 	funcs["indent"] = indentContent
-	// @step: as far as i can see there's no native way in sprig in include external snippets of code
+	// as far as i can see there's no native way in sprig in include external snippets of code
 	funcs["include"] = func(name string, context map[string]interface{}) string {
 		content, err := includeSnippet(tm, name, context)
 		if err != nil {

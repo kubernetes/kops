@@ -251,7 +251,7 @@ func (c *NodeupModelContext) BuildIssuedKubeconfig(name string, subject nodetask
 		CA:   caResource,
 	}
 	if c.HasAPIServer {
-		// @note: use https even for local connections, so we can turn off the insecure port
+		// use https even for local connections, so we can turn off the insecure port
 		kubeConfig.ServerURL = "https://127.0.0.1"
 	} else {
 		kubeConfig.ServerURL = "https://" + c.APIInternalName()
@@ -294,7 +294,7 @@ func (c *NodeupModelContext) BuildBootstrapKubeconfig(name string, ctx *fi.Nodeu
 		CA:   fi.NewStringResource(c.NodeupConfig.CAs[fi.CertificateIDCA]),
 	}
 	if c.HasAPIServer {
-		// @note: use https even for local connections, so we can turn off the insecure port
+		// use https even for local connections, so we can turn off the insecure port
 		kubeConfig.ServerURL = "https://127.0.0.1"
 	} else {
 		kubeConfig.ServerURL = "https://" + c.APIInternalName()

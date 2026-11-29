@@ -926,7 +926,7 @@ func findAutoscalingGroupLaunchConfiguration(ctx context.Context, c AWSCloud, g 
 		return name, nil
 	}
 
-	// @check the launch template then
+	// check the launch template then
 	var launchTemplate *autoscalingtypes.LaunchTemplateSpecification
 	if g.LaunchTemplate != nil {
 		launchTemplate = g.LaunchTemplate
@@ -1059,7 +1059,7 @@ func buildCloudInstance(i autoscalingtypes.Instance, instances map[string]*ec2ty
 		return nil
 	}
 	instanceSeen[id] = true
-	// @step: check if the instance is terminating
+	// check if the instance is terminating
 	if i.LifecycleState == autoscalingtypes.LifecycleStateTerminating {
 		klog.Warningf("ignoring instance as it is terminating: %s in autoscaling group: %s", id, cg.HumanName)
 		return nil

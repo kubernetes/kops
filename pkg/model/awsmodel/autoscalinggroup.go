@@ -161,7 +161,7 @@ func (b *AutoscalingGroupModelBuilder) Build(c *fi.CloudupModelBuilderContext) e
 
 // buildLaunchTemplateTask is responsible for creating the template task into the aws model
 func (b *AutoscalingGroupModelBuilder) buildLaunchTemplateTask(c *fi.CloudupModelBuilderContext, name string, ig *kops.InstanceGroup, userData fi.Resource) (*awstasks.LaunchTemplate, error) {
-	// @step: add the iam instance profile
+	// add the iam instance profile
 	link, err := b.LinkToIAMInstanceProfile(ig)
 	if err != nil {
 		return nil, fmt.Errorf("unable to find IAM profile link for instance group %q: %w", ig.ObjectMeta.Name, err)
@@ -239,13 +239,13 @@ func (b *AutoscalingGroupModelBuilder) buildLaunchTemplateTask(c *fi.CloudupMode
 	}
 
 	{
-		// @step: check the subnets are ok and pull together an array for us
+		// check the subnets are ok and pull together an array for us
 		subnets, err := b.GatherSubnets(ig)
 		if err != nil {
 			return nil, err
 		}
 
-		// @step: check if we can add a public ip to this subnet
+		// check if we can add a public ip to this subnet
 		switch subnets[0].Type {
 		case kops.SubnetTypePublic, kops.SubnetTypeUtility:
 			lt.AssociatePublicIP = new(true)
@@ -256,7 +256,7 @@ func (b *AutoscalingGroupModelBuilder) buildLaunchTemplateTask(c *fi.CloudupMode
 			lt.AssociatePublicIP = new(false)
 		}
 
-		// @step: add an IPv6 address
+		// add an IPv6 address
 		for _, clusterSubnet := range b.Cluster.Spec.Networking.Subnets {
 			for _, igSubnet := range ig.Spec.Subnets {
 				if clusterSubnet.Name != igSubnet {
@@ -271,7 +271,7 @@ func (b *AutoscalingGroupModelBuilder) buildLaunchTemplateTask(c *fi.CloudupMode
 		}
 	}
 
-	// @step: add any additional block devices
+	// add any additional block devices
 	for i := range ig.Spec.Volumes {
 		x := &ig.Spec.Volumes[i]
 		if x.Type == "" {
@@ -375,7 +375,7 @@ func (b *AutoscalingGroupModelBuilder) buildLaunchTemplateTask(c *fi.CloudupMode
 
 // buildSecurityGroups is responsible for building security groups for a launch template.
 func (b *AutoscalingGroupModelBuilder) buildSecurityGroups(c *fi.CloudupModelBuilderContext, ig *kops.InstanceGroup) ([]*awstasks.SecurityGroup, error) {
-	// @step: if required we add the override for the security group for this instancegroup
+	// if required we add the override for the security group for this instancegroup
 	sgLink := b.LinkToSecurityGroup(ig.Spec.Role)
 	if ig.Spec.SecurityGroupOverride != nil {
 		sgName := fmt.Sprintf("%v-%v", fi.ValueOf(ig.Spec.SecurityGroupOverride), ig.Spec.Role)
@@ -402,7 +402,7 @@ func (b *AutoscalingGroupModelBuilder) buildSecurityGroups(c *fi.CloudupModelBui
 		}
 	}
 
-	// @step: add any additional security groups to the instancegroup
+	// add any additional security groups to the instancegroup
 	for _, id := range ig.Spec.AdditionalSecurityGroups {
 		sgTask := &awstasks.SecurityGroup{
 			ID:        new(id),
@@ -539,7 +539,7 @@ func (b *AutoscalingGroupModelBuilder) buildAutoScalingGroupTask(c *fi.CloudupMo
 	sort.Stable(awstasks.OrderLoadBalancersByName(t.LoadBalancers))
 	sort.Stable(awstasks.OrderTargetGroupsByName(t.TargetGroups))
 
-	// @step: are we using a mixed instance policy
+	// are we using a mixed instance policy
 	if ig.Spec.MixedInstancesPolicy != nil && ig.Spec.Manager == kops.InstanceManagerCloudGroup {
 		spec := ig.Spec.MixedInstancesPolicy
 

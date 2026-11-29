@@ -139,7 +139,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	// @step: initialize the watchers
+	// initialize the watchers
 	if err := initializeWatchers(client, dnsController, watchNamespace, watchIngress, internalRecordTypes); err != nil {
 		klog.Errorf("%s", err)
 		os.Exit(1)

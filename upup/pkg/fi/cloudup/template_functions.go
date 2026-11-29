@@ -751,13 +751,13 @@ func (tf *TemplateFunctions) DNSControllerArgv() ([]string, error) {
 
 	var argv []string
 
-	// @check if the dns controller has custom configuration
+	// check if the dns controller has custom configuration
 	if cluster.Spec.ExternalDNS == nil {
 		argv = append(argv, []string{"--watch-ingress=false"}...)
 
 		klog.V(4).Infof("watch-ingress=false set on dns-controller")
 	} else {
-		// @check if the watch ingress is set
+		// check if the watch ingress is set
 		var watchIngress bool
 		if cluster.Spec.ExternalDNS.WatchIngress != nil {
 			watchIngress = fi.ValueOf(cluster.Spec.ExternalDNS.WatchIngress)
