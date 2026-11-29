@@ -544,39 +544,6 @@ func Test_KubeletConfiguration_NodeStatusFrequencies(t *testing.T) {
 	}
 }
 
-func TestParseKeyValueList(t *testing.T) {
-	tests := []struct {
-		name            string
-		in              string
-		sep             string
-		want            map[string]string
-		wantErrContains string
-	}{
-		{name: "empty input returns nil map", in: "", sep: "<", want: nil},
-		{name: "less-than separator", in: "memory.available<100Mi,nodefs.available<10%", sep: "<", want: map[string]string{"memory.available": "100Mi", "nodefs.available": "10%"}},
-		{name: "equals separator", in: "memory.available=30s", sep: "=", want: map[string]string{"memory.available": "30s"}},
-		{name: "trims whitespace around keys and values", in: " memory.available = 100Mi ", sep: "=", want: map[string]string{"memory.available": "100Mi"}},
-		{name: "missing separator returns error", in: "memory.available", sep: "<", wantErrContains: "expected separator"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := parseKeyValueList(tc.in, tc.sep)
-			if tc.wantErrContains != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErrContains) {
-					t.Fatalf("parseKeyValueList(%q, %q) error = %v, want error containing %q", tc.in, tc.sep, err, tc.wantErrContains)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("parseKeyValueList(%q, %q) unexpected error: %v", tc.in, tc.sep, err)
-			}
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("parseKeyValueList(%q, %q) = %v, want %v", tc.in, tc.sep, got, tc.want)
-			}
-		})
-	}
-}
-
 func TestParseFeatureGates(t *testing.T) {
 	tests := []struct {
 		name            string

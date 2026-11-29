@@ -18,9 +18,11 @@ package validation
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"k8s.io/kops/pkg/nodeidentity/aws"
@@ -393,6 +395,7 @@ func validateKarpenterInstanceGroup(g *kops.InstanceGroup, cluster *kops.Cluster
 	allErrs = append(allErrs, validateKarpenterStaticCapacity(g, cluster)...)
 	allErrs = append(allErrs, validateKarpenterInstanceRequirements(g)...)
 	allErrs = append(allErrs, validateKarpenterVolumes(g)...)
+	allErrs = append(allErrs, validateKarpenterEvictionHard(g.Spec.Kubelet, field.NewPath("spec", "kubelet", "evictionHard"))...)
 	return allErrs
 }
 
@@ -423,6 +426,42 @@ func validateKarpenterVolumes(g *kops.InstanceGroup) field.ErrorList {
 		}
 	}
 	return allErrs
+}
+
+// validateKarpenterEvictionHard validates the hard eviction thresholds that kOps sets in
+// EC2NodeClass.spec.kubelet. Karpenter panics on a value that it cannot parse.
+func validateKarpenterEvictionHard(kubelet *kops.KubeletConfigSpec, fldPath *field.Path) field.ErrorList {
+	if kubelet == nil || kubelet.EvictionHard == nil {
+		return nil
+	}
+	thresholds, err := util.AllocatableEvictionThresholds(*kubelet.EvictionHard)
+	if err != nil {
+		return field.ErrorList{field.Invalid(fldPath, *kubelet.EvictionHard, err.Error())}
+	}
+	var allErrs field.ErrorList
+	for _, signal := range slices.Sorted(maps.Keys(thresholds)) {
+		if !isValidEvictionThreshold(thresholds[signal]) {
+			allErrs = append(allErrs, field.Invalid(fldPath, *kubelet.EvictionHard, fmt.Sprintf("%s must be a positive resource quantity or a percentage between 0%% and 100%%", signal)))
+		}
+	}
+	return allErrs
+}
+
+// isValidEvictionThreshold returns true if the value is a positive resource quantity or a
+// percentage between 0% and 100%. The kubelet does not start with a zero or negative quantity.
+func isValidEvictionThreshold(value string) bool {
+	if percentage, found := strings.CutSuffix(value, "%"); found {
+		// The kubelet disables a threshold only for these two literals, but Karpenter does it for
+		// any value that is equal to 100, so another form of 0 or 100 is not accepted.
+		if value == "0%" || value == "100%" {
+			return true
+		}
+		p, err := strconv.ParseFloat(percentage, 64)
+		// NaN parses without an error and fails both comparisons.
+		return err == nil && p > 0 && p < 100
+	}
+	quantity, err := resource.ParseQuantity(value)
+	return err == nil && quantity.Sign() > 0
 }
 
 func validateKarpenterInstanceRequirements(g *kops.InstanceGroup) field.ErrorList {

@@ -114,7 +114,7 @@ spec:
       k8s-addon: aws-ebs-csi-driver.addons.k8s.io
   - id: k8s-1.19
     manifest: karpenter.sh/k8s-1.19.yaml
-    manifestHash: cc1f69dcfa0de8ecb136759774fd47c56bee907f222a149b4fd09a65fac14a69
+    manifestHash: a9a8368ae59fa18051c3f90a4fd4fbc779a90206ef6bfd473ccb53ca18cb7604
     name: karpenter.sh
     prune:
       kinds:

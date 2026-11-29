@@ -399,23 +399,23 @@ func (b *KubeletBuilder) kubeletConfiguration(kubeletConfig *kops.KubeletConfigS
 	}
 
 	if kubeletConfig.EvictionHard != nil {
-		evictionHard, err := parseKeyValueList(*kubeletConfig.EvictionHard, "<")
+		evictionHard, err := kopsutil.ParseKeyValueList(*kubeletConfig.EvictionHard, "<")
 		if err != nil {
 			return nil, fmt.Errorf("evictionHard: %w", err)
 		}
 		cc.EvictionHard = evictionHard
 	}
-	evictionSoft, err := parseKeyValueList(kubeletConfig.EvictionSoft, "<")
+	evictionSoft, err := kopsutil.ParseKeyValueList(kubeletConfig.EvictionSoft, "<")
 	if err != nil {
 		return nil, fmt.Errorf("evictionSoft: %w", err)
 	}
 	cc.EvictionSoft = evictionSoft
-	evictionSoftGracePeriod, err := parseKeyValueList(kubeletConfig.EvictionSoftGracePeriod, "=")
+	evictionSoftGracePeriod, err := kopsutil.ParseKeyValueList(kubeletConfig.EvictionSoftGracePeriod, "=")
 	if err != nil {
 		return nil, fmt.Errorf("evictionSoftGracePeriod: %w", err)
 	}
 	cc.EvictionSoftGracePeriod = evictionSoftGracePeriod
-	evictionMinimumReclaim, err := parseKeyValueList(kubeletConfig.EvictionMinimumReclaim, "=")
+	evictionMinimumReclaim, err := kopsutil.ParseKeyValueList(kubeletConfig.EvictionMinimumReclaim, "=")
 	if err != nil {
 		return nil, fmt.Errorf("evictionMinimumReclaim: %w", err)
 	}
@@ -521,30 +521,6 @@ func (b *KubeletBuilder) buildSystemdEnvironmentFile(ctx context.Context, kubele
 	}
 
 	return t, nil
-}
-
-// parseKeyValueList parses a comma-separated list of key/value pairs
-// separated by sep (for example "memory.available<100Mi" with sep="<").
-// Whitespace around keys and values is trimmed. An empty input returns
-// (nil, nil) so callers can leave the corresponding kubelet config field
-// unset. Returns an error if any entry is missing the separator.
-//
-// The kops API uses these CSV strings for fields that kubelet represents
-// as map[string]string: eviction-hard / eviction-soft use "<", while
-// eviction-soft-grace-period and eviction-minimum-reclaim use "=".
-func parseKeyValueList(in string, sep string) (map[string]string, error) {
-	if in == "" {
-		return nil, nil
-	}
-	result := make(map[string]string, strings.Count(in, ",")+1)
-	for kv := range strings.SplitSeq(in, ",") {
-		k, v, ok := strings.Cut(kv, sep)
-		if !ok {
-			return nil, fmt.Errorf("invalid key/value pair %q (expected separator %q)", kv, sep)
-		}
-		result[strings.TrimSpace(k)] = strings.TrimSpace(v)
-	}
-	return result, nil
 }
 
 // parseTaint converts the kops "key=value:Effect" taint string (the form
