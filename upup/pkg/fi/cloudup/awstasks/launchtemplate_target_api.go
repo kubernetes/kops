@@ -35,13 +35,13 @@ import (
 // RenderAWS is responsible for performing creating / updating the launch template
 func (t *LaunchTemplate) RenderAWS(c *awsup.AWSAPITarget, a, e, changes *LaunchTemplate) error {
 	ctx := context.TODO()
-	// @step: resolve the image id to an AMI for us
+	// resolve the image id to an AMI for us
 	image, err := c.Cloud.ResolveImage(fi.ValueOf(t.ImageID))
 	if err != nil {
 		return err
 	}
 
-	// @step: lets build the launch template data
+	// lets build the launch template data
 	data := &ec2types.RequestLaunchTemplateData{
 		DisableApiTermination: new(false),
 		EbsOptimized:          t.RootVolumeOptimization,
@@ -63,7 +63,7 @@ func (t *LaunchTemplate) RenderAWS(c *awsup.AWSAPITarget, a, e, changes *LaunchT
 		},
 	}
 
-	// @step: add the actual block device mappings
+	// add the actual block device mappings
 	rootDevices, err := t.buildRootDevice(c.Cloud)
 	if err != nil {
 		return fmt.Errorf("failed to build root device: %w", err)
@@ -82,30 +82,30 @@ func (t *LaunchTemplate) RenderAWS(c *awsup.AWSAPITarget, a, e, changes *LaunchT
 		}
 	}
 
-	// @step: add the ssh key
+	// add the ssh key
 	if t.SSHKey != nil {
 		data.KeyName = t.SSHKey.Name
 	}
-	// @step: add the security groups
+	// add the security groups
 	for _, sg := range t.SecurityGroups {
 		data.NetworkInterfaces[0].Groups = append(data.NetworkInterfaces[0].Groups, fi.ValueOf(sg.ID))
 	}
-	// @step: add any tenancy details
+	// add any tenancy details
 	if t.Tenancy != nil {
 		data.Placement = &ec2types.LaunchTemplatePlacementRequest{Tenancy: fi.ValueOf(t.Tenancy)}
 	}
-	// @step: set the instance monitoring
+	// set the instance monitoring
 	data.Monitoring = &ec2types.LaunchTemplatesMonitoringRequest{Enabled: new(false)}
 	if t.InstanceMonitoring != nil {
 		data.Monitoring = &ec2types.LaunchTemplatesMonitoringRequest{Enabled: t.InstanceMonitoring}
 	}
-	// @step: add the iam instance profile
+	// add the iam instance profile
 	if t.IAMInstanceProfile != nil {
 		data.IamInstanceProfile = &ec2types.LaunchTemplateIamInstanceProfileSpecificationRequest{
 			Name: t.IAMInstanceProfile.Name,
 		}
 	}
-	// @step: add the tags
+	// add the tags
 	var tags []ec2types.Tag
 	if len(t.Tags) > 0 {
 		for k, v := range t.Tags {
@@ -127,7 +127,7 @@ func (t *LaunchTemplate) RenderAWS(c *awsup.AWSAPITarget, a, e, changes *LaunchT
 			Tags:         tags,
 		})
 	}
-	// @step: add the userdata
+	// add the userdata
 	if t.UserData != nil {
 		d, err := fi.ResourceAsBytes(t.UserData)
 		if err != nil {
@@ -135,7 +135,7 @@ func (t *LaunchTemplate) RenderAWS(c *awsup.AWSAPITarget, a, e, changes *LaunchT
 		}
 		data.UserData = aws.String(base64.StdEncoding.EncodeToString(d))
 	}
-	// @step: add market options
+	// add market options
 	if fi.ValueOf(t.SpotPrice) != "" {
 		s := &ec2types.LaunchTemplateSpotMarketOptionsRequest{
 			BlockDurationMinutes: t.SpotDurationInMinutes,
@@ -154,7 +154,7 @@ func (t *LaunchTemplate) RenderAWS(c *awsup.AWSAPITarget, a, e, changes *LaunchT
 			CpuCredits: t.CPUCredits,
 		}
 	}
-	// @step: attempt to create the launch template
+	// attempt to create the launch template
 	if a == nil {
 		input := &ec2.CreateLaunchTemplateInput{
 			LaunchTemplateName: t.Name,
@@ -205,7 +205,7 @@ func (t *LaunchTemplate) RenderAWS(c *awsup.AWSAPITarget, a, e, changes *LaunchT
 func (t *LaunchTemplate) Find(c *fi.CloudupContext) (*LaunchTemplate, error) {
 	cloud := awsup.GetCloud(c)
 
-	// @step: get the latest launch template version
+	// get the latest launch template version
 	lt, err := t.findLatestLaunchTemplateVersion(c)
 	if err != nil {
 		return nil, err
@@ -229,7 +229,7 @@ func (t *LaunchTemplate) Find(c *fi.CloudupContext) (*LaunchTemplate, error) {
 		actual.InstanceType = new(lt.LaunchTemplateData.InstanceType)
 	}
 
-	// @step: check if any of the interfaces are public facing
+	// check if any of the interfaces are public facing
 	for _, x := range lt.LaunchTemplateData.NetworkInterfaces {
 		if aws.ToBool(x.AssociatePublicIpAddress) {
 			actual.AssociatePublicIP = new(true)
@@ -251,23 +251,23 @@ func (t *LaunchTemplate) Find(c *fi.CloudupContext) (*LaunchTemplate, error) {
 	} else {
 		actual.CPUCredits = aws.String("")
 	}
-	// @step: check if monitoring it enabled
+	// check if monitoring it enabled
 	if lt.LaunchTemplateData.Monitoring != nil {
 		actual.InstanceMonitoring = lt.LaunchTemplateData.Monitoring.Enabled
 	}
-	// @step: add the tenancy
+	// add the tenancy
 	if lt.LaunchTemplateData.Placement != nil && len(lt.LaunchTemplateData.Placement.Tenancy) > 0 {
 		actual.Tenancy = new(lt.LaunchTemplateData.Placement.Tenancy)
 	}
-	// @step: add the ssh if there is one
+	// add the ssh if there is one
 	if lt.LaunchTemplateData.KeyName != nil {
 		actual.SSHKey = &SSHKey{Name: lt.LaunchTemplateData.KeyName}
 	}
-	// @step: add a instance if there is one
+	// add a instance if there is one
 	if lt.LaunchTemplateData.IamInstanceProfile != nil {
 		actual.IAMInstanceProfile = &IAMInstanceProfile{Name: lt.LaunchTemplateData.IamInstanceProfile.Name}
 	}
-	// @step: add InstanceMarketOptions if there are any
+	// add InstanceMarketOptions if there are any
 	imo := lt.LaunchTemplateData.InstanceMarketOptions
 	if imo != nil && imo.SpotOptions != nil && aws.ToString(imo.SpotOptions.MaxPrice) != "" {
 		actual.SpotPrice = imo.SpotOptions.MaxPrice
@@ -279,14 +279,14 @@ func (t *LaunchTemplate) Find(c *fi.CloudupContext) (*LaunchTemplate, error) {
 		actual.SpotPrice = aws.String("")
 	}
 
-	// @step: get the image is order to find out the root device name as using the index
+	// get the image is order to find out the root device name as using the index
 	// is not variable, under conditions they move
 	image, err := cloud.ResolveImage(fi.ValueOf(t.ImageID))
 	if err != nil {
 		return nil, err
 	}
 
-	// @step: find the root volume
+	// find the root volume
 	for _, b := range lt.LaunchTemplateData.BlockDeviceMappings {
 		if b.Ebs == nil {
 			continue
@@ -316,7 +316,7 @@ func (t *LaunchTemplate) Find(c *fi.CloudupContext) (*LaunchTemplate, error) {
 		actual.UserData = fi.NewStringResource(string(ud))
 	}
 
-	// @step: add tags
+	// add tags
 	if len(lt.LaunchTemplateData.TagSpecifications) > 0 {
 		ts := lt.LaunchTemplateData.TagSpecifications[0]
 		if ts.Tags != nil {
@@ -325,7 +325,7 @@ func (t *LaunchTemplate) Find(c *fi.CloudupContext) (*LaunchTemplate, error) {
 		}
 	}
 
-	// @step: add instance metadata options
+	// add instance metadata options
 	if options := lt.LaunchTemplateData.MetadataOptions; options != nil {
 		actual.HTTPPutResponseHopLimit = options.HttpPutResponseHopLimit
 		if len(options.HttpTokens) > 0 {
@@ -336,7 +336,7 @@ func (t *LaunchTemplate) Find(c *fi.CloudupContext) (*LaunchTemplate, error) {
 		}
 	}
 
-	// @step: to avoid spurious changes on ImageId
+	// to avoid spurious changes on ImageId
 	if t.ImageID != nil && actual.ImageID != nil && *actual.ImageID != *t.ImageID {
 		image, err := cloud.ResolveImage(*t.ImageID)
 		if err != nil {

@@ -140,12 +140,12 @@ func ValidateInstanceGroup(g *kops.InstanceGroup, cloud fi.Cloud, strict bool) f
 		}
 	}
 
-	// @check all the hooks are valid in this instancegroup
+	// check all the hooks are valid in this instancegroup
 	for i := range g.Spec.Hooks {
 		allErrs = append(allErrs, validateHookSpec(&g.Spec.Hooks[i], field.NewPath("spec", "hooks").Index(i))...)
 	}
 
-	// @check the fileAssets for this instancegroup are valid
+	// check the fileAssets for this instancegroup are valid
 	for i := range g.Spec.FileAssets {
 		allErrs = append(allErrs, validateFileAssetSpec(&g.Spec.FileAssets[i], field.NewPath("spec", "fileAssets").Index(i))...)
 	}
@@ -154,14 +154,14 @@ func ValidateInstanceGroup(g *kops.InstanceGroup, cloud fi.Cloud, strict bool) f
 		allErrs = append(allErrs, validateExtraUserData(&UserDataInfo)...)
 	}
 
-	// @step: iterate and check the volume specs
+	// iterate and check the volume specs
 	devices := make(map[string]bool)
 	for i, x := range g.Spec.Volumes {
 		path := field.NewPath("spec", "volumes").Index(i)
 
 		allErrs = append(allErrs, validateVolumeSpec(path, x)...)
 
-		// @check the device name has not been used already. An empty device is
+		// check the device name has not been used already. An empty device is
 		// reported as required by validateVolumeSpec, so it is not a duplicate.
 		if x.Device != "" && devices[x.Device] {
 			allErrs = append(allErrs, field.Duplicate(path.Child("device"), x.Device))
@@ -170,7 +170,7 @@ func ValidateInstanceGroup(g *kops.InstanceGroup, cloud fi.Cloud, strict bool) f
 		devices[x.Device] = true
 	}
 
-	// @step: iterate and check the volume mount specs. Devices and paths are
+	// iterate and check the volume mount specs. Devices and paths are
 	// tracked separately because a path may equal the device of another mount.
 	mountDevices := make(map[string]bool)
 	mountPaths := make(map[string]bool)

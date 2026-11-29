@@ -88,7 +88,7 @@ func (b *KopsModelContext) GatherSubnets(ig *kops.InstanceGroup) ([]*kops.Cluste
 		}
 		subnets = append(subnets, matches[0])
 
-		// @step: check the instance is not cross subnet types
+		// check the instance is not cross subnet types
 		switch subnetType {
 		case "":
 			subnetType = matches[0].Type

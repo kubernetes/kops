@@ -454,7 +454,7 @@ func (b *BootstrapChannelBuilder) buildAddons(c *fi.CloudupModelBuilderContext) 
 		}
 	}
 
-	// @check if the node-local-dns is enabled
+	// check if the node-local-dns is enabled
 	NodeLocalDNS := b.Cluster.Spec.KubeDNS.NodeLocalDNS
 	if kubeDNS.Provider == "CoreDNS" && NodeLocalDNS != nil && fi.ValueOf(NodeLocalDNS.Enabled) {
 		{

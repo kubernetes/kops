@@ -169,7 +169,7 @@ func (i *nodeIdentifier) getInstance(ctx context.Context, instanceID string) (*e
 		return nil, fmt.Errorf("error from ec2 DescribeInstances request: %v", err)
 	}
 
-	// @check we found some instances
+	// check we found some instances
 	if len(resp.Reservations) == 0 || len(resp.Reservations[0].Instances) == 0 {
 		return nil, fmt.Errorf("missing instance id: %s", instanceID)
 	}

@@ -51,27 +51,27 @@ func doRenderTests(t *testing.T, method string, cases []*renderTest) {
 			t.FailNow()
 		}
 
-		// @step: build the inputs for the methods - hopefully these don't change between them
+		// build the inputs for the methods - hopefully these don't change between them
 		var inputs []reflect.Value
 		for _, x := range []interface{}{target, c.Resource, c.Resource, c.Resource} {
 			inputs = append(inputs, reflect.ValueOf(x))
 		}
 
 		err := func() error {
-			// @step: invoke the rendering method of the target
+			// invoke the rendering method of the target
 			resp := reflect.ValueOf(c.Resource).MethodByName(method).Call(inputs)
 			if err := resp[0].Interface(); err != nil {
 				return err.(error)
 			}
 
-			// @step: invoke the target finish up
+			// invoke the target finish up
 			in := []reflect.Value{reflect.ValueOf(make(map[string]fi.CloudupTask))}
 			resp = reflect.ValueOf(target).MethodByName("Finish").Call(in)
 			if err := resp[0].Interface(); err != nil {
 				return err.(error)
 			}
 
-			// @step: check the render is as expected
+			// check the render is as expected
 			if c.Expected != "" {
 				content, err := os.ReadFile(path.Join(outdir, filename))
 				if err != nil {

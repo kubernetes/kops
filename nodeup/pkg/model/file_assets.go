@@ -51,18 +51,18 @@ func (f *FileAssetsBuilder) Build(c *fi.NodeupModelBuilderContext) error {
 // buildFileAssets is responsible for rendering the file assets to disk
 func (f *FileAssetsBuilder) buildFileAssets(c *fi.NodeupModelBuilderContext, assets []kops.FileAssetSpec, tracker map[string]bool) error {
 	for _, asset := range assets {
-		// @check if e have a path and if not use the default path
+		// check if e have a path and if not use the default path
 		assetPath := asset.Path
 		if assetPath == "" {
 			assetPath = filepath.Join(f.FileAssetsDefaultPath(), asset.Name)
 		}
-		// @check if the file has already been done and skip
+		// check if the file has already been done and skip
 		if _, found := tracker[assetPath]; found {
 			continue
 		}
 		tracker[assetPath] = true // update the tracker
 
-		// @check is the contents requires decoding
+		// check is the contents requires decoding
 		content := asset.Content
 		if asset.IsBase64 {
 			decoded, err := base64.RawStdEncoding.DecodeString(content)

@@ -351,7 +351,7 @@ func (e *AutoscalingGroup) CheckChanges(a, ex, changes *AutoscalingGroup) error 
 func (v *AutoscalingGroup) RenderAWS(t *awsup.AWSAPITarget, a, e, changes *AutoscalingGroup) error {
 	ctx := context.TODO()
 
-	// @step: did we find an autoscaling group?
+	// did we find an autoscaling group?
 	if a == nil {
 		klog.V(2).Infof("Creating autoscaling group with name: %s", fi.ValueOf(e.Name))
 
@@ -383,7 +383,7 @@ func (v *AutoscalingGroup) RenderAWS(t *awsup.AWSAPITarget, a, e, changes *Autos
 			request.TargetGroupARNs = append(request.TargetGroupARNs, aws.ToString(tg.ARN))
 		}
 
-		// @check are we using mixed instances policy, or launch template
+		// check are we using mixed instances policy, or launch template
 		if e.UseMixedInstancesPolicy() {
 			request.MixedInstancesPolicy = &autoscalingtypes.MixedInstancesPolicy{
 				InstancesDistribution: &autoscalingtypes.InstancesDistribution{
@@ -420,7 +420,7 @@ func (v *AutoscalingGroup) RenderAWS(t *awsup.AWSAPITarget, a, e, changes *Autos
 			return fmt.Errorf("could not find one of launch template or mixed instances policy")
 		}
 
-		// @step: attempt to create the autoscaling group for us
+		// attempt to create the autoscaling group for us
 		if _, err := t.Cloud.Autoscaling().CreateAutoScalingGroup(ctx, request); err != nil {
 			code := awsup.AWSErrorCode(err)
 			message := awsup.AWSErrorMessage(err)
@@ -431,7 +431,7 @@ func (v *AutoscalingGroup) RenderAWS(t *awsup.AWSAPITarget, a, e, changes *Autos
 			return fmt.Errorf("error creating AutoScalingGroup: %s", message)
 		}
 
-		// @step: attempt to enable the metrics for us
+		// attempt to enable the metrics for us
 		if _, err := t.Cloud.Autoscaling().EnableMetricsCollection(ctx, &autoscaling.EnableMetricsCollectionInput{
 			AutoScalingGroupName: e.Name,
 			Granularity:          e.Granularity,
@@ -451,7 +451,7 @@ func (v *AutoscalingGroup) RenderAWS(t *awsup.AWSAPITarget, a, e, changes *Autos
 		}
 
 	} else {
-		// @logic: else we have found a autoscaling group and we need to evaluate the difference
+		// else we have found a autoscaling group and we need to evaluate the difference
 		request := &autoscaling.UpdateAutoScalingGroupInput{
 			AutoScalingGroupName: e.Name,
 		}
@@ -699,7 +699,7 @@ func (e *AutoscalingGroup) UseMixedInstancesPolicy() bool {
 	if e.LaunchTemplate == nil {
 		return false
 	}
-	// @check if any of the mixed instance policies settings are toggled
+	// check if any of the mixed instance policies settings are toggled
 	if e.MixedOnDemandAboveBase != nil {
 		return true
 	}
