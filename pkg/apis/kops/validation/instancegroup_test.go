@@ -698,6 +698,111 @@ func TestValidateKarpenterInstanceRequirements(t *testing.T) {
 	}
 }
 
+func TestValidateKarpenterVolumes(t *testing.T) {
+	const (
+		invalidType       = "Unsupported value::spec.volumes[1].type"
+		invalidIOPS       = "Invalid value::spec.volumes[1].iops"
+		invalidThroughput = "Invalid value::spec.volumes[1].throughput"
+	)
+
+	grid := []struct {
+		desc       string
+		manager    *kops.InstanceManager
+		volumeType string
+		iops       *int64
+		throughput *int64
+		expected   []string
+	}{
+		{desc: "unknown type", volumeType: "gp4", expected: []string{invalidType}},
+		{desc: "unknown type with low iops", volumeType: "gp4", iops: new(int64(1)), expected: []string{invalidType}},
+		{desc: "type unset"},
+		{desc: "standard", volumeType: "standard"},
+		{desc: "io1", volumeType: "io1"},
+		{desc: "io2", volumeType: "io2"},
+		{desc: "gp2", volumeType: "gp2"},
+		{desc: "sc1", volumeType: "sc1"},
+		{desc: "st1", volumeType: "st1"},
+		{desc: "gp3", volumeType: "gp3"},
+
+		{desc: "io1 iops zero", volumeType: "io1", iops: new(int64(0)), expected: []string{invalidIOPS}},
+		{desc: "io1 iops below minimum", volumeType: "io1", iops: new(int64(99)), expected: []string{invalidIOPS}},
+		{desc: "io1 iops at minimum", volumeType: "io1", iops: new(int64(100))},
+		{desc: "io1 low throughput", volumeType: "io1", throughput: new(int64(1))},
+		{desc: "io2 iops zero", volumeType: "io2", iops: new(int64(0)), expected: []string{invalidIOPS}},
+		{desc: "io2 iops below minimum", volumeType: "io2", iops: new(int64(99)), expected: []string{invalidIOPS}},
+		{desc: "io2 iops at minimum", volumeType: "io2", iops: new(int64(100))},
+
+		{desc: "gp3 iops negative", volumeType: "gp3", iops: new(int64(-1)), expected: []string{invalidIOPS}},
+		{desc: "gp3 iops one", volumeType: "gp3", iops: new(int64(1)), expected: []string{invalidIOPS}},
+		{desc: "gp3 iops below minimum", volumeType: "gp3", iops: new(int64(2999)), expected: []string{invalidIOPS}},
+		{desc: "gp3 iops at minimum", volumeType: "gp3", iops: new(int64(3000))},
+		{desc: "gp3 iops zero", volumeType: "gp3", iops: new(int64(0))},
+		{desc: "gp3 throughput negative", volumeType: "gp3", throughput: new(int64(-1)), expected: []string{invalidThroughput}},
+		{desc: "gp3 throughput one", volumeType: "gp3", throughput: new(int64(1)), expected: []string{invalidThroughput}},
+		{desc: "gp3 throughput below minimum", volumeType: "gp3", throughput: new(int64(124)), expected: []string{invalidThroughput}},
+		{desc: "gp3 throughput at minimum", volumeType: "gp3", throughput: new(int64(125))},
+		{desc: "gp3 throughput zero", volumeType: "gp3", throughput: new(int64(0))},
+		{desc: "gp3 low iops and throughput", volumeType: "gp3", iops: new(int64(100)), throughput: new(int64(50)), expected: []string{invalidIOPS, invalidThroughput}},
+
+		{desc: "untyped iops one", iops: new(int64(1)), expected: []string{invalidIOPS}},
+		{desc: "untyped iops below minimum", iops: new(int64(2999)), expected: []string{invalidIOPS}},
+		{desc: "untyped iops at minimum", iops: new(int64(3000))},
+		{desc: "untyped iops zero", iops: new(int64(0))},
+		{desc: "untyped throughput one", throughput: new(int64(1)), expected: []string{invalidThroughput}},
+		{desc: "untyped throughput below minimum", throughput: new(int64(124)), expected: []string{invalidThroughput}},
+		{desc: "untyped throughput at minimum", throughput: new(int64(125))},
+		{desc: "untyped throughput zero", throughput: new(int64(0))},
+
+		// The block device mapping carries neither IOPS nor throughput for these types.
+		{desc: "gp2 low iops and throughput", volumeType: "gp2", iops: new(int64(1)), throughput: new(int64(1))},
+		{desc: "st1 low iops and throughput", volumeType: "st1", iops: new(int64(1)), throughput: new(int64(1))},
+		{desc: "sc1 low iops and throughput", volumeType: "sc1", iops: new(int64(1)), throughput: new(int64(1))},
+		{desc: "standard low iops and throughput", volumeType: "standard", iops: new(int64(1)), throughput: new(int64(1))},
+
+		{desc: "manager unset unknown type", manager: new(kops.InstanceManager("")), volumeType: "gp4"},
+		{desc: "cloud group unknown type", manager: new(kops.InstanceManagerCloudGroup), volumeType: "gp4"},
+		{desc: "cloud group io1 low iops", manager: new(kops.InstanceManagerCloudGroup), volumeType: "io1", iops: new(int64(1))},
+		{desc: "cloud group gp3 low iops and throughput", manager: new(kops.InstanceManagerCloudGroup), volumeType: "gp3", iops: new(int64(1)), throughput: new(int64(1))},
+	}
+
+	cluster := &kops.Cluster{
+		Spec: kops.ClusterSpec{
+			CloudProvider: kops.CloudProviderSpec{
+				AWS: &kops.AWSSpec{},
+			},
+			Karpenter: &kops.KarpenterConfig{Enabled: true},
+		},
+	}
+	for _, g := range grid {
+		t.Run(g.desc, func(t *testing.T) {
+			ig := createMinimalInstanceGroup()
+			ig.Spec.Manager = kops.InstanceManagerKarpenter
+			if g.manager != nil {
+				ig.Spec.Manager = *g.manager
+			}
+			ig.Spec.Volumes = []kops.VolumeSpec{
+				{
+					Device: "/dev/xvdc",
+					Size:   20,
+				},
+				{
+					Device:     "/dev/xvdd",
+					Size:       20,
+					Type:       g.volumeType,
+					IOPS:       g.iops,
+					Throughput: g.throughput,
+				},
+			}
+
+			errs := CrossValidateInstanceGroup(ig, cluster, nil, true)
+			testErrors(t, g.desc, errs, g.expected)
+			if len(errs) != len(g.expected) {
+				t.Errorf("expected %d errors, got %d: %v", len(g.expected), len(errs), errs)
+			}
+		})
+	}
+}
+
 func TestValidateIGCloudLabels(t *testing.T) {
 	grid := []struct {
 		label    string
