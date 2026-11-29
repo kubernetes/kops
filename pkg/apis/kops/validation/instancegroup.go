@@ -392,6 +392,36 @@ func validateKarpenterInstanceGroup(g *kops.InstanceGroup, cluster *kops.Cluster
 	allErrs = append(allErrs, validateKarpenterAMISelectorImage(g.Spec.Image, field.NewPath("spec", "image"))...)
 	allErrs = append(allErrs, validateKarpenterStaticCapacity(g, cluster)...)
 	allErrs = append(allErrs, validateKarpenterInstanceRequirements(g)...)
+	allErrs = append(allErrs, validateKarpenterVolumes(g)...)
+	return allErrs
+}
+
+// validateKarpenterVolumes rejects volume settings that would only fail later, inside the cluster.
+func validateKarpenterVolumes(g *kops.InstanceGroup) field.ErrorList {
+	allErrs := field.ErrorList{}
+	for i, volume := range g.Spec.Volumes {
+		path := field.NewPath("spec", "volumes").Index(i)
+
+		volumeType := ec2types.VolumeType(volume.Type)
+		if volumeType != "" {
+			allErrs = append(allErrs, IsValidValue(path.Child("type"), &volumeType, ec2types.VolumeType("").Values())...)
+		}
+
+		switch volumeType {
+		case ec2types.VolumeTypeIo1, ec2types.VolumeTypeIo2:
+			if volume.IOPS != nil && *volume.IOPS < 100 {
+				allErrs = append(allErrs, field.Invalid(path.Child("iops"), *volume.IOPS, "must be at least 100 for io1 and io2 volumes"))
+			}
+		// A volume without a type is a gp3 volume, and Karpenter treats a zero value as unset.
+		case "", ec2types.VolumeTypeGp3:
+			if iops := fi.ValueOf(volume.IOPS); iops != 0 && iops < 3000 {
+				allErrs = append(allErrs, field.Invalid(path.Child("iops"), iops, "must be at least 3000 for gp3 volumes"))
+			}
+			if throughput := fi.ValueOf(volume.Throughput); throughput != 0 && throughput < 125 {
+				allErrs = append(allErrs, field.Invalid(path.Child("throughput"), throughput, "must be at least 125 for gp3 volumes"))
+			}
+		}
+	}
 	return allErrs
 }
 
