@@ -3239,6 +3239,9 @@ spec:
       volumeType: gp3
   instanceProfile: nodes.minimal.example.com
   kubelet:
+    evictionHard:
+      memory.available: 300Mi
+      nodefs.available: 15%
     kubeReserved:
       cpu: 500m
       memory: 1G
@@ -3400,7 +3403,7 @@ spec:
       - https://kops-controller.internal.minimal.example.com:3988/
     InstanceGroupName: karpenter-nodes-default
     InstanceGroupRole: Node
-    NodeupConfigHash: fS2OhzHBt1UGNDLNaPnCsObCQVSZiIqWF2EjeG3R+00=
+    NodeupConfigHash: gFKadqYAAJvVsh8rz1V1U9cArOw62QIas9Nemt4K0U0=
 
     __EOF_KUBE_ENV
 
@@ -3496,6 +3499,10 @@ spec:
       volumeType: gp3
     rootVolume: true
   instanceProfile: nodes.minimal.example.com
+  kubelet:
+    evictionHard:
+      memory.available: 100Mi
+      nodefs.available: 10%
   metadataOptions:
     httpPutResponseHopLimit: 3
     httpTokens: required
