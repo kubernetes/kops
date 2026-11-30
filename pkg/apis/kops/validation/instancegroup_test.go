@@ -1312,12 +1312,54 @@ func TestValidateInstanceGroupVolumes(t *testing.T) {
 			},
 		},
 		{
-			name: "duplicate volume mount device",
+			name: "volume mounts sharing a device",
 			volumeMounts: []kops.VolumeMountSpec{
 				{Device: "/dev/xvdd", Filesystem: "ext4", Path: "/mnt/a"},
 				{Device: "/dev/xvdd", Filesystem: "ext4", Path: "/mnt/b"},
 			},
-			expected: []string{"Duplicate value::spec.volumeMounts[1].device"},
+		},
+		{
+			name: "volume mounts sharing a device with different filesystems",
+			volumeMounts: []kops.VolumeMountSpec{
+				{Device: "/dev/xvdd", Filesystem: "ext4", Path: "/mnt/a"},
+				{Device: "/dev/xvde", Filesystem: "xfs", Path: "/mnt/b"},
+				{Device: "/dev/xvdd", Filesystem: "xfs", Path: "/mnt/c"},
+				{Device: "/dev/xvdd", Filesystem: "ext4", Path: "/mnt/d"},
+			},
+			expected: []string{"Invalid value::spec.volumeMounts[2].filesystem"},
+		},
+		{
+			name: "volume mounts sharing a device where only some are read-only",
+			volumeMounts: []kops.VolumeMountSpec{
+				{Device: "/dev/xvdd", Filesystem: "ext4", Path: "/mnt/a"},
+				{Device: "/dev/xvdd", Filesystem: "ext4", Path: "/mnt/b", MountOptions: []string{"ro"}},
+				{Device: "/dev/xvdd", Filesystem: "ext4", Path: "/mnt/c", MountOptions: []string{"noatime"}},
+				{Device: "/dev/xvde", Filesystem: "ext4", Path: "/mnt/d", MountOptions: []string{"ro"}},
+				{Device: "/dev/xvde", Filesystem: "ext4", Path: "/mnt/e", MountOptions: []string{"noatime", "ro"}},
+				{Device: "/dev/xvde", Filesystem: "ext4", Path: "/mnt/f"},
+			},
+			expected: []string{
+				"Invalid value::spec.volumeMounts[1].mountOptions",
+				"Invalid value::spec.volumeMounts[5].mountOptions",
+			},
+		},
+		{
+			// A mount that is invalid on its own is not compared with the others.
+			name: "volume mounts sharing a device where some filesystems are empty or unsupported",
+			volumeMounts: []kops.VolumeMountSpec{
+				{Device: "/dev/xvdd", Filesystem: "zfs", Path: "/mnt/a"},
+				{Device: "/dev/xvdd", Filesystem: "ext4", Path: "/mnt/b"},
+				{Device: "/dev/xvdd", Path: "/mnt/c"},
+				{Device: "/dev/xvdd", Filesystem: "zfs", Path: "/mnt/d"},
+				{Device: "/dev/xvdd", Filesystem: "xfs", Path: "/mnt/e"},
+			},
+			expected: []string{
+				"Unsupported value::spec.volumeMounts[0].filesystem",
+				"Required value::spec.volumeMounts[2].filesystem",
+				"Unsupported value::spec.volumeMounts[2].filesystem",
+				"Unsupported value::spec.volumeMounts[3].filesystem",
+				"Invalid value::spec.volumeMounts[4].filesystem",
+			},
 		},
 		{
 			name: "duplicate volume mount path",
