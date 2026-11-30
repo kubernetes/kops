@@ -20,9 +20,10 @@ import (
 	"context"
 	"testing"
 
-	cmfake "github.com/cert-manager/cert-manager/pkg/client/clientset/versioned/fake"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	fakedynamic "k8s.io/client-go/dynamic/fake"
 	fakek8s "k8s.io/client-go/kubernetes/fake"
 	"k8s.io/kops/channels/pkg/api"
 	"k8s.io/kops/channels/pkg/channels"
@@ -64,7 +65,7 @@ func TestGetUpdates(t *testing.T) {
 			},
 		},
 	}
-	_, needUpdates, err := getUpdates(ctx, menu, k8sClient, cmfake.NewSimpleClientset(), channelVersions)
+	_, needUpdates, err := getUpdates(ctx, menu, k8sClient, fakedynamic.NewSimpleDynamicClient(runtime.NewScheme()), channelVersions)
 	if err != nil {
 		t.Errorf("failed to get updates: %v", err)
 	}

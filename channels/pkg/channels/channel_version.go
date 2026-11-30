@@ -23,16 +23,21 @@ import (
 	"strconv"
 	"strings"
 
-	certmanager "github.com/cert-manager/cert-manager/pkg/client/clientset/versioned"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/klog/v2"
 )
 
 const AnnotationPrefix = "addons.k8s.io/"
+
+// issuerGVR is the cert-manager Issuer resource. We only Get and Create issuers,
+// so we use the dynamic client rather than depending on cert-manager's typed client.
+var issuerGVR = schema.GroupVersionResource{Group: "cert-manager.io", Version: "v1", Resource: "issuers"}
 
 type Channel struct {
 	Namespace string
@@ -156,7 +161,7 @@ func (c *Channel) GetInstalledVersion(ctx context.Context, k8sClient kubernetes.
 	return ParseChannelVersion(annotationValue)
 }
 
-func (c *Channel) IsPKIInstalled(ctx context.Context, k8sClient kubernetes.Interface, cmClient certmanager.Interface) (bool, error) {
+func (c *Channel) IsPKIInstalled(ctx context.Context, k8sClient kubernetes.Interface, dynamicClient dynamic.Interface) (bool, error) {
 	_, err := k8sClient.CoreV1().Secrets("kube-system").Get(ctx, c.Name+"-ca", metav1.GetOptions{})
 	if errors.IsNotFound(err) {
 		return false, nil
@@ -165,7 +170,7 @@ func (c *Channel) IsPKIInstalled(ctx context.Context, k8sClient kubernetes.Inter
 		return true, err
 	}
 
-	_, err = cmClient.CertmanagerV1().Issuers("kube-system").Get(ctx, c.Name, metav1.GetOptions{})
+	_, err = dynamicClient.Resource(issuerGVR).Namespace("kube-system").Get(ctx, c.Name, metav1.GetOptions{})
 	if errors.IsNotFound(err) {
 		return false, nil
 	}

@@ -20,10 +20,11 @@ import (
 	"context"
 	"testing"
 
-	cmv1 "github.com/cert-manager/cert-manager/pkg/apis/certmanager/v1"
-	fakecertmanager "github.com/cert-manager/cert-manager/pkg/client/clientset/versioned/fake"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	fakedynamic "k8s.io/client-go/dynamic/fake"
 	fakekubernetes "k8s.io/client-go/kubernetes/fake"
 )
 
@@ -34,12 +35,12 @@ func Test_IsPKIInstalled(t *testing.T) {
 			Name: "kube-sysetem",
 		},
 	})
-	fakecm := fakecertmanager.NewSimpleClientset()
+	fakeDynamic := fakedynamic.NewSimpleDynamicClient(runtime.NewScheme())
 
 	channel := &Channel{
 		Name: "test",
 	}
-	isInstalled, err := channel.IsPKIInstalled(ctx, fakek8s, fakecm)
+	isInstalled, err := channel.IsPKIInstalled(ctx, fakek8s, fakeDynamic)
 	if err != nil {
 		t.Errorf("unexpected error: %v", err)
 	}
@@ -60,16 +61,20 @@ func Test_IsPKIInstalled(t *testing.T) {
 			},
 		},
 	)
-	fakecm = fakecertmanager.NewSimpleClientset(
-		&cmv1.Issuer{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      "test",
-				Namespace: "kube-system",
+	fakeDynamic = fakedynamic.NewSimpleDynamicClient(runtime.NewScheme(),
+		&unstructured.Unstructured{
+			Object: map[string]any{
+				"apiVersion": "cert-manager.io/v1",
+				"kind":       "Issuer",
+				"metadata": map[string]any{
+					"name":      "test",
+					"namespace": "kube-system",
+				},
 			},
 		},
 	)
 
-	isInstalled, err = channel.IsPKIInstalled(ctx, fakek8s, fakecm)
+	isInstalled, err = channel.IsPKIInstalled(ctx, fakek8s, fakeDynamic)
 	if err != nil {
 		t.Errorf("unexpected error: %v", err)
 	}
