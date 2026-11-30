@@ -350,7 +350,7 @@ High-coverage cases include `many-addons`, `many-addons-ccm*`, `minimal-aws`, `p
   the single supported Cilium minor and rejects everything else. Bumping the minor requires editing
   that check and its test in `validation_test.go`, or every cluster is rejected. Grep the file for
   `Only version` to find it.
-- **Two-place bumps:** karpenter (Go image literal *and* chart version in `kustomization.yaml`),
+- **Two-place bumps:** karpenter (Go image literal *and* chart version in two `kustomization.yaml` files),
   aws-load-balancer-controller (chart version in two `kustomization.yaml` files, tag in two
   `helm-values.yaml` files), aws-ebs-csi (Go default for the driver, plus the sidecar image literals
   in the template that the chart does not template).

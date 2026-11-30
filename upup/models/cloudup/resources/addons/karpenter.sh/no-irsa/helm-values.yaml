@@ -1,0 +1,50 @@
+affinity:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: kubernetes.io/os
+          operator: In
+          values:
+          - linux
+        - key: karpenter.sh/nodepool
+          operator: DoesNotExist
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+controller:
+  resources:
+    requests:
+      cpu: "{{ or .Karpenter.CPURequest \"500m\" }}"
+      memory: "{{ or .Karpenter.MemoryRequest \"1Gi\" }}"
+    limits:
+      memory: "{{ or .Karpenter.MemoryLimit \"1Gi\" }}"
+  env:
+  - name: AWS_REGION
+    value: "{{ Region }}"
+  # The default ports of Karpenter are also the default ports of other host
+  # network components. See pkg/wellknownports.
+  metrics:
+    port: 9444
+  healthProbe:
+    port: 9445
+# The instance metadata service, which serves the credentials of the instance
+# role, has a hop limit of 1 by default and is then only reachable from the
+# host network.
+hostNetwork: true
+logLevel: "{{ .Karpenter.LogLevel }}"
+replicas: 1
+settings:
+  clusterEndpoint: "{{ printf \"https://{{ APIInternalName }}\" }}"
+  clusterName: "{{ printf \"{{ ClusterName }}\" }}"
+  interruptionQueue: "{{ printf \"{{ InterruptionQueueName }}\" }}"
+tolerations:
+- key: node-role.kubernetes.io/master
+  operator: Exists
+- key: node-role.kubernetes.io/control-plane
+  operator: Exists
+- key: CriticalAddonsOnly
+  operator: Exists
+topologySpreadConstraints:
+- maxSkew: 1
+  topologyKey: topology.kubernetes.io/zone
+  whenUnsatisfiable: ScheduleAnyway

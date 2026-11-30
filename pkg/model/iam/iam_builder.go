@@ -476,6 +476,13 @@ func (r *NodeRoleMaster) BuildAWSPolicy(b *PolicyBuilder) (*Policy, error) {
 		if nth.IsQueueMode() {
 			AddNodeTerminationHandlerSQSPermissions(p)
 		}
+
+		// The Karpenter controller runs on the control plane, on the host network.
+		if b.Cluster.Spec.Karpenter.IsEnabled() {
+			if err := b.AddKarpenterPermissions(p); err != nil {
+				return nil, err
+			}
+		}
 	}
 
 	if b.Cluster.Spec.IAM != nil && b.Cluster.Spec.IAM.AllowContainerRegistry {
@@ -1191,6 +1198,39 @@ func AddClusterAutoscalerPermissions(p *Policy, useStaticInstanceList bool) {
 			"ec2:DescribeInstanceTypes",
 		)
 	}
+}
+
+// AddKarpenterPermissions adds the permissions needed by the Karpenter controller to launch
+// the Karpenter-managed instance groups of the cluster.
+func (b *PolicyBuilder) AddKarpenterPermissions(p *Policy) error {
+	// Instance groups with custom IAM instance profiles contain roles with names that kOps
+	// cannot predict.
+	useCustomInstanceProfiles := false
+	// The generated EC2NodeClass block device mappings carry the encryption keys of the root
+	// volume and of the additional volumes, which Karpenter has to be authorized to use.
+	useCustomerManagedKeys := false
+	for _, ig := range b.AllInstanceGroups {
+		if !ig.IsKarpenterManaged() {
+			continue
+		}
+		if ig.Spec.IAM != nil && ig.Spec.IAM.Profile != nil {
+			useCustomInstanceProfiles = true
+		}
+		if rootVolume := ig.Spec.RootVolume; rootVolume != nil {
+			if fi.ValueOf(rootVolume.Encryption) && fi.ValueOf(rootVolume.EncryptionKey) != "" {
+				useCustomerManagedKeys = true
+			}
+		}
+		for _, volume := range ig.Spec.Volumes {
+			// Encryption defaults to true; the EC2NodeClass omits the key for unencrypted volumes.
+			encrypted := volume.Encrypted == nil || *volume.Encrypted
+			if encrypted && fi.ValueOf(volume.Key) != "" {
+				useCustomerManagedKeys = true
+			}
+		}
+	}
+
+	return AddKarpenterPermissions(p, useCustomInstanceProfiles, useCustomerManagedKeys)
 }
 
 // AddKarpenterPermissions adds the permissions needed by the Karpenter controller.

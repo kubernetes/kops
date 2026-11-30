@@ -474,9 +474,6 @@ func NewCluster(opt *NewClusterOptions, clientset simple.Clientset) (*NewCluster
 
 	switch opt.InstanceManager {
 	case "karpenter":
-		if opt.DiscoveryStore == "" {
-			return nil, fmt.Errorf("karpenter requires --discovery-store")
-		}
 		cluster.Spec.Karpenter = &api.KarpenterConfig{
 			Enabled: true,
 		}
