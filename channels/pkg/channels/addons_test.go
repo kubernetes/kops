@@ -23,10 +23,11 @@ import (
 	"testing"
 
 	"github.com/blang/semver/v4"
-	fakecertmanager "github.com/cert-manager/cert-manager/pkg/client/clientset/versioned/fake"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	fakedynamic "k8s.io/client-go/dynamic/fake"
 	fakekubernetes "k8s.io/client-go/kubernetes/fake"
 	"k8s.io/kops/channels/pkg/api"
 	"k8s.io/kops/upup/pkg/fi/utils"
@@ -344,7 +345,7 @@ func Test_GetRequiredUpdates(t *testing.T) {
 		},
 	}
 	fakek8s := fakekubernetes.NewClientset(kubeSystem)
-	fakecm := fakecertmanager.NewSimpleClientset()
+	fakeDynamic := fakedynamic.NewSimpleDynamicClient(runtime.NewScheme())
 	addon := &Addon{
 		Name: "test",
 		Spec: &api.AddonSpec{
@@ -352,7 +353,7 @@ func Test_GetRequiredUpdates(t *testing.T) {
 			NeedsPKI: true,
 		},
 	}
-	addonUpdate, err := addon.GetRequiredUpdates(ctx, fakek8s, fakecm, nil)
+	addonUpdate, err := addon.GetRequiredUpdates(ctx, fakek8s, fakeDynamic, nil)
 	if err != nil {
 		t.Errorf("unexpected error: %v", err)
 	}
@@ -475,10 +476,10 @@ func Test_NeedsRollingUpdate(t *testing.T) {
 		existingChannels := FindChannelVersions(kubeSystem)
 
 		fakek8s := fakekubernetes.NewClientset(objects...)
-		fakecm := fakecertmanager.NewSimpleClientset()
+		fakeDynamic := fakedynamic.NewSimpleDynamicClient(runtime.NewScheme())
 
 		addon := g.newAddon
-		required, err := addon.GetRequiredUpdates(ctx, fakek8s, fakecm, existingChannels[addon.Name])
+		required, err := addon.GetRequiredUpdates(ctx, fakek8s, fakeDynamic, existingChannels[addon.Name])
 		if err != nil {
 			t.Errorf("unexpected error: %v", err)
 		}
@@ -537,7 +538,7 @@ func Test_InstallPKI(t *testing.T) {
 		},
 	}
 	fakek8s := fakekubernetes.NewClientset(kubeSystem)
-	fakecm := fakecertmanager.NewSimpleClientset()
+	fakeDynamic := fakedynamic.NewSimpleDynamicClient(runtime.NewScheme())
 	addon := &Addon{
 		Name: "test",
 		Spec: &api.AddonSpec{
@@ -545,7 +546,7 @@ func Test_InstallPKI(t *testing.T) {
 			NeedsPKI: true,
 		},
 	}
-	err := addon.installPKI(ctx, fakek8s, fakecm)
+	err := addon.installPKI(ctx, fakek8s, fakeDynamic)
 	if err != nil {
 		t.Errorf("unexpected error: %v", err)
 	}
@@ -556,13 +557,17 @@ func Test_InstallPKI(t *testing.T) {
 	}
 
 	// Two consecutive calls should work since multiple CP nodes can update at the same time
-	err = addon.installPKI(ctx, fakek8s, fakecm)
+	err = addon.installPKI(ctx, fakek8s, fakeDynamic)
 	if err != nil {
 		t.Errorf("unexpected error: %v", err)
 	}
 
-	_, err = fakecm.CertmanagerV1().Issuers("kube-system").Get(ctx, "test", metav1.GetOptions{})
+	issuer, err := fakeDynamic.Resource(issuerGVR).Namespace("kube-system").Get(ctx, "test", metav1.GetOptions{})
 	if err != nil {
-		t.Errorf("unexpected error: %v", err)
+		t.Fatalf("unexpected error: %v", err)
+	}
+	secretName, _, _ := unstructured.NestedString(issuer.Object, "spec", "ca", "secretName")
+	if secretName != "test-ca" {
+		t.Errorf("expected issuer spec.ca.secretName %q, got %q", "test-ca", secretName)
 	}
 }
