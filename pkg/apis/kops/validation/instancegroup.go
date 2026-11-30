@@ -170,22 +170,32 @@ func ValidateInstanceGroup(g *kops.InstanceGroup, cloud fi.Cloud, strict bool) f
 		devices[x.Device] = true
 	}
 
-	// iterate and check the volume mount specs. Devices and paths are
-	// tracked separately because a path may equal the device of another mount.
-	mountDevices := make(map[string]bool)
+	// Iterate and check the volume mount specs. A device may be mounted at several paths.
+	mountByDevice := make(map[string]kops.VolumeMountSpec)
 	mountPaths := make(map[string]bool)
 	for i, x := range g.Spec.VolumeMounts {
 		path := field.NewPath("spec", "volumeMounts").Index(i)
 
-		allErrs = append(allErrs, validateVolumeMountSpec(path, x)...)
-		if x.Device != "" && mountDevices[x.Device] {
-			allErrs = append(allErrs, field.Duplicate(path.Child("device"), x.Device))
+		mountErrs := validateVolumeMountSpec(path, x)
+		allErrs = append(allErrs, mountErrs...)
+		// A device holds one filesystem, which is read-only at all of its mount points or at none.
+		// Only mounts that are valid on their own are compared.
+		if len(mountErrs) == 0 {
+			if existing, found := mountByDevice[x.Device]; !found {
+				mountByDevice[x.Device] = x
+			} else {
+				if x.Filesystem != existing.Filesystem {
+					allErrs = append(allErrs, field.Invalid(path.Child("filesystem"), x.Filesystem, fmt.Sprintf("device %q is mounted as %q by another volume mount", x.Device, existing.Filesystem)))
+				}
+				if slices.Contains(x.MountOptions, "ro") != slices.Contains(existing.MountOptions, "ro") {
+					allErrs = append(allErrs, field.Invalid(path.Child("mountOptions"), x.MountOptions, fmt.Sprintf("device %q must be mounted with \"ro\" by all of its volume mounts or by none", x.Device)))
+				}
+			}
 		}
 		if x.Path != "" && mountPaths[x.Path] {
 			allErrs = append(allErrs, field.Duplicate(path.Child("path"), x.Path))
 		}
 
-		mountDevices[x.Device] = true
 		mountPaths[x.Path] = true
 	}
 
