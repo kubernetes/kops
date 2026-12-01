@@ -71,7 +71,11 @@ func (b *KubeProxyBuilder) Build(c *fi.NodeupModelBuilderContext) error {
 		var kubeconfig fi.Resource
 		var err error
 
-		if b.HasAPIServer {
+		// Choose the credentials the same way the kubelet does. Every control-plane-type
+		// instance, including dedicated etcd, kube-scheduler and kube-controller-manager
+		// instances, signs its own certificates from the keystore; those instances never
+		// bootstrap through kops-controller, so a bootstrap kubeconfig would never be written.
+		if b.canSignCertificates() {
 			kubeconfig = b.BuildIssuedKubeconfig("kube-proxy", nodetasks.PKIXName{CommonName: rbac.KubeProxy}, c)
 		} else {
 			kubeconfig, err = b.BuildBootstrapKubeconfig("kube-proxy", c)
