@@ -780,6 +780,7 @@ func (b *BootstrapChannelBuilder) buildAddons(c *fi.CloudupModelBuilderContext) 
 			})
 		}
 		{
+			// Keep kops.Cluster.InstallsCSINodePluginOnEveryNode in sync with when this is installed.
 			key := "hcloud-csi-driver.addons.k8s.io"
 			id := "k8s-1.22"
 			location := key + "/" + id + ".yaml"
@@ -819,6 +820,7 @@ func (b *BootstrapChannelBuilder) buildAddons(c *fi.CloudupModelBuilderContext) 
 			})
 		}
 		{
+			// Keep kops.Cluster.InstallsCSINodePluginOnEveryNode in sync with when this is installed.
 			key := "azuredisk-csi-driver.addons.k8s.io"
 			id := "k8s-1.31"
 			location := key + "/" + id + ".yaml"
@@ -850,6 +852,7 @@ func (b *BootstrapChannelBuilder) buildAddons(c *fi.CloudupModelBuilderContext) 
 			}
 		}
 		if b.Cluster.Spec.CloudProvider.GCE != nil && b.Cluster.Spec.CloudProvider.GCE.PDCSIDriver != nil && fi.ValueOf(b.Cluster.Spec.CloudProvider.GCE.PDCSIDriver.Enabled) {
+			// Keep kops.Cluster.InstallsCSINodePluginOnEveryNode in sync with when this is installed.
 			key := "gcp-pd-csi-driver.addons.k8s.io"
 			{
 				id := "k8s-1.23"
@@ -1139,6 +1142,7 @@ func (b *BootstrapChannelBuilder) buildAddons(c *fi.CloudupModelBuilderContext) 
 		}
 		if b.Cluster.Spec.CloudProvider.AWS != nil &&
 			(b.Cluster.Spec.CloudProvider.AWS.EBSCSIDriver.Managed == nil || fi.ValueOf(b.Cluster.Spec.CloudProvider.AWS.EBSCSIDriver.Managed)) {
+			// Keep kops.Cluster.InstallsCSINodePluginOnEveryNode in sync with when this is installed.
 			key := "aws-ebs-csi-driver.addons.k8s.io"
 
 			{

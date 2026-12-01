@@ -251,3 +251,33 @@ func TestCluster_InstallCNIAssets(t *testing.T) {
 		})
 	}
 }
+
+func TestInstallsCSINodePluginOnEveryNode(t *testing.T) {
+	enabled, disabled := true, false
+	grid := []struct {
+		name     string
+		cloud    CloudProviderSpec
+		expected bool
+	}{
+		{name: "GCE without the PD CSI driver", cloud: CloudProviderSpec{GCE: &GCESpec{}}, expected: false},
+		{name: "GCE with the PD CSI driver disabled", cloud: CloudProviderSpec{GCE: &GCESpec{PDCSIDriver: &PDCSIDriver{Enabled: &disabled}}}, expected: false},
+		{name: "GCE with the PD CSI driver enabled", cloud: CloudProviderSpec{GCE: &GCESpec{PDCSIDriver: &PDCSIDriver{Enabled: &enabled}}}, expected: true},
+		{name: "AWS with the EBS CSI driver managed by default", cloud: CloudProviderSpec{AWS: &AWSSpec{EBSCSIDriver: &EBSCSIDriverSpec{}}}, expected: true},
+		{name: "AWS with the EBS CSI driver managed", cloud: CloudProviderSpec{AWS: &AWSSpec{EBSCSIDriver: &EBSCSIDriverSpec{Managed: &enabled}}}, expected: true},
+		{name: "AWS with the EBS CSI driver not managed by kOps", cloud: CloudProviderSpec{AWS: &AWSSpec{EBSCSIDriver: &EBSCSIDriverSpec{Managed: &disabled}}}, expected: false},
+		{name: "Azure", cloud: CloudProviderSpec{Azure: &AzureSpec{}}, expected: true},
+		{name: "Hetzner", cloud: CloudProviderSpec{Hetzner: &HetznerSpec{}}, expected: true},
+		// These node plugins don't tolerate the control-plane role taints.
+		{name: "DigitalOcean", cloud: CloudProviderSpec{DO: &DOSpec{}}, expected: false},
+		{name: "Scaleway", cloud: CloudProviderSpec{Scaleway: &ScalewaySpec{}}, expected: false},
+	}
+
+	for _, g := range grid {
+		t.Run(g.name, func(t *testing.T) {
+			c := &Cluster{Spec: ClusterSpec{CloudProvider: g.cloud}}
+			if got := c.InstallsCSINodePluginOnEveryNode(); got != g.expected {
+				t.Errorf("InstallsCSINodePluginOnEveryNode() = %v, want %v", got, g.expected)
+			}
+		})
+	}
+}
