@@ -54,9 +54,16 @@ var ClusterComponentLabel = map[api.ClusterComponent]string{
 	api.ClusterComponentCAPIManager:            RoleLabelCAPIManager,
 }
 
-// All returns every node label kOps manages to describe a node's roles. Anything that prunes
-// kOps-managed labels should use this, rather than keeping a list of its own that has to be
+// All returns every role label kops-controller manages on a node. Anything that prunes
+// kOps-managed role labels should use this, rather than keeping a list of its own that has to be
 // remembered when a new role label is added.
+//
+// The per-component labels in ClusterComponentLabel are deliberately excluded. kops-channels,
+// not kops-controller, applies those to its own node, and kops-controller derives the labels it
+// wants from the node's cloud identity, which never includes them. If they were listed here,
+// kops-controller would delete them every time kops-channels added them, and the components
+// that select on them (cloud-controller-manager, kops-controller itself, ...) could not be
+// scheduled.
 func All() []string {
 	labels := []string{
 		RoleLabelAPIServer16,
@@ -65,9 +72,6 @@ func All() []string {
 		RoleLabelScheduler,
 		RoleLabelKubeControllerManager,
 		RoleLabelControlPlane20,
-	}
-	for _, label := range ClusterComponentLabel {
-		labels = append(labels, label)
 	}
 	sort.Strings(labels)
 	return labels

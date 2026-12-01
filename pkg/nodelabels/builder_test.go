@@ -365,9 +365,9 @@ func TestBuildNodeLabels(t *testing.T) {
 	}
 }
 
-// TestAll checks that the managed-label list covers every label BuildNodeLabels and
-// kops-channels can set. Anything missing would never be pruned from a node that stops having
-// that role.
+// TestAll checks that the managed-label list covers every role label BuildNodeLabels can set,
+// so that a label is pruned from a node that stops having that role, and that it does not
+// include the per-component labels kops-channels applies, which kops-controller must leave alone.
 func TestAll(t *testing.T) {
 	all := make(map[string]bool)
 	for _, label := range All() {
@@ -391,8 +391,8 @@ func TestAll(t *testing.T) {
 		}
 	}
 	for component, label := range ClusterComponentLabel {
-		if !all[label] {
-			t.Errorf("All() is missing %q, the label for component %q", label, component)
+		if all[label] {
+			t.Errorf("All() contains %q, the label for component %q; kops-controller would prune it from the node kops-channels put it on", label, component)
 		}
 	}
 }
