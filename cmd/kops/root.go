@@ -27,9 +27,9 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
+	"go.yaml.in/yaml/v3"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/client-go/tools/clientcmd"
 	"k8s.io/client-go/util/homedir"
@@ -150,15 +150,11 @@ func NewCmdRoot(f *util.Factory, out io.Writer) *cobra.Command {
 	})
 
 	cmd.PersistentFlags().StringVar(&rootCommand.configFile, "config", "", "yaml config file (default is $HOME/.kops.yaml)")
-	viper.BindPFlag("config", cmd.PersistentFlags().Lookup("config"))
-	viper.SetDefault("config", "$HOME/.kops.yaml")
 	cmd.RegisterFlagCompletionFunc("config", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		return []string{"yaml", "json"}, cobra.ShellCompDirectiveFilterFileExt
 	})
 
 	cmd.PersistentFlags().StringVar(&rootCommand.RegistryPath, "state", "", "Location of state storage (kops 'config' file). Overrides KOPS_STATE_STORE environment variable")
-	viper.BindPFlag("KOPS_STATE_STORE", cmd.PersistentFlags().Lookup("state"))
-	viper.BindEnv("KOPS_STATE_STORE")
 	// TODO implement completion against VFS
 
 	defaultClusterName := os.Getenv("KOPS_CLUSTER_NAME")
@@ -188,7 +184,8 @@ func NewCmdRoot(f *util.Factory, out io.Writer) *cobra.Command {
 	return cmd
 }
 
-// initConfig reads in config file and ENV variables if set.
+// initConfig resolves the state store from, in priority order, the --state flag,
+// the KOPS_STATE_STORE environment variable, and the config file.
 func initConfig() {
 	// Config file precedence: --config flag, ${HOME}/.kops.yaml ${HOME}/.kops/config
 	configFile := rootCommand.configFile
@@ -209,19 +206,66 @@ func initConfig() {
 		}
 	}
 
+	registryPath := ""
 	if configFile != "" {
-		viper.SetConfigFile(configFile)
-		viper.SetConfigType("yaml")
-
-		if err := viper.ReadInConfig(); err != nil {
+		s, err := readStateStoreFromConfig(configFile)
+		if err != nil {
 			klog.Warningf("error reading config: %v", err)
 		}
+		registryPath = s
+	}
+	if s := os.Getenv("KOPS_STATE_STORE"); s != "" {
+		registryPath = s
+	}
+	if rootCommand.cobraCommand.PersistentFlags().Changed("state") {
+		registryPath = rootCommand.RegistryPath
 	}
 
-	rootCommand.RegistryPath = viper.GetString("KOPS_STATE_STORE")
+	rootCommand.RegistryPath = trimTrailingSlashes(registryPath)
+}
 
-	// Tolerate multiple slashes at end
-	rootCommand.RegistryPath = strings.TrimSuffix(rootCommand.RegistryPath, "/")
+// trimTrailingSlashes removes the trailing slashes of a state store location.
+// It keeps the "://" of a bare scheme such as "k8s://", and one slash for the
+// root of a local path ("/" or "file:///"), which would otherwise become empty.
+func trimTrailingSlashes(location string) string {
+	prefix, path := "", location
+	if scheme, rest, found := strings.Cut(location, "://"); found {
+		prefix, path = scheme+"://", rest
+	}
+	trimmed := strings.TrimRight(path, "/")
+	if trimmed == "" && path != "" && (prefix == "" || prefix == "file://") {
+		trimmed = "/"
+	}
+	return prefix + trimmed
+}
+
+// readStateStoreFromConfig returns the kops_state_store value from a YAML or JSON config file.
+// The key is matched case-insensitively, for compatibility with config files written for viper.
+func readStateStoreFromConfig(configFile string) (string, error) {
+	data, err := os.ReadFile(configFile)
+	if err != nil {
+		return "", err
+	}
+	var config map[string]any
+	if err := yaml.Unmarshal(data, &config); err != nil {
+		return "", fmt.Errorf("parsing %s: %w", configFile, err)
+	}
+	// Pick the smallest matching key, so that a file with the key in several casings
+	// resolves the same way on every run. A null value does not hide a set one.
+	match := ""
+	for key, value := range config {
+		if strings.EqualFold(key, "kops_state_store") && value != nil && (match == "" || key < match) {
+			match = key
+		}
+	}
+	if match == "" {
+		return "", nil
+	}
+	s, ok := config[match].(string)
+	if !ok {
+		return "", fmt.Errorf("%s: %s must be a string", configFile, match)
+	}
+	return s, nil
 }
 
 func (c *RootCmd) AddCommand(cmd *cobra.Command) {

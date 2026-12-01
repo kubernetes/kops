@@ -19,20 +19,12 @@ package cmd
 import (
 	"context"
 	goflag "flag"
-	"fmt"
 	"io"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
-type CmdRootOptions struct {
-	configFile string
-}
-
 func Execute(ctx context.Context, f *ChannelsFactory, out io.Writer) error {
-	cobra.OnInitialize(initConfig)
-
 	cmd := NewCmdRoot(f, out)
 
 	goflag.Set("logtostderr", "true")
@@ -41,8 +33,6 @@ func Execute(ctx context.Context, f *ChannelsFactory, out io.Writer) error {
 }
 
 func NewCmdRoot(f *ChannelsFactory, out io.Writer) *cobra.Command {
-	options := &CmdRootOptions{}
-
 	cmd := &cobra.Command{
 		Use:           "channels",
 		Short:         "channels applies software from a channel",
@@ -52,23 +42,9 @@ func NewCmdRoot(f *ChannelsFactory, out io.Writer) *cobra.Command {
 
 	cmd.PersistentFlags().AddGoFlagSet(goflag.CommandLine)
 
-	cmd.PersistentFlags().StringVar(&options.configFile, "config", "", "config file (default is $HOME/.channels.yaml)")
-
 	// create subcommands
 	cmd.AddCommand(NewCmdApply(f, out))
 	cmd.AddCommand(NewCmdGet(f, out))
 
 	return cmd
-}
-
-// initConfig reads in config file and ENV variables if set.
-func initConfig() {
-	viper.SetConfigName(".channels") // name of config file (without extension)
-	viper.AddConfigPath("$HOME")     // adding home directory as first search path
-	viper.AutomaticEnv()             // read in environment variables that match
-
-	// If a config file is found, read it in.
-	if err := viper.ReadInConfig(); err == nil {
-		fmt.Println("Using config file:", viper.ConfigFileUsed())
-	}
 }
