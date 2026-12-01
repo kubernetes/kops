@@ -124,7 +124,7 @@ func (b *FirewallModelBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 			Name:       new(b.NameForFirewallRule("master-to-node")),
 			Lifecycle:  b.Lifecycle,
 			Network:    network,
-			SourceTags: sets.New(b.GCETagsForAPIServerTargets()...).Insert(b.GCETagForRole("Master")),
+			SourceTags: sets.New(b.GCETagsForAPIServerTargets()...).Insert(b.GCETagForRole("Master")).Insert(b.GCETagsForLocalOnlyAPIServers()...),
 			TargetTags: sets.New(b.GCETagForRole(kops.InstanceGroupRoleNode)),
 			Allowed:    sets.New(allProtocols...),
 		}

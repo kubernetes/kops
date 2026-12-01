@@ -46,7 +46,12 @@ func (b *KubeProxyBuilder) Build(c *fi.NodeupModelBuilderContext) error {
 	}
 
 	role := b.BootConfig.InstanceGroupRole
-	if role.HasEtcd() || role.HasKubeControllerManager() || role.HasScheduler() {
+	// Dedicated etcd, scheduler and controller-manager instances don't need kube-proxy. An
+	// instance that also runs an API server does, even one that only serves its local
+	// scheduler or controller-manager: the API server calls admission webhooks and aggregated
+	// APIs through their Service ClusterIPs.
+	runsAPIServer := role.HasAPIServer() || role.HasControlPlane()
+	if !runsAPIServer && (role.HasEtcd() || role.HasKubeControllerManager() || role.HasScheduler()) {
 		klog.V(2).Infof("Kube-proxy is disabled, role %s does not need kube-proxy.", role)
 		return nil
 	}
