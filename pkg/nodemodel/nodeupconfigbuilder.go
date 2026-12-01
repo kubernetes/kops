@@ -186,6 +186,40 @@ func NewNodeUpConfigBuilder(cluster *kops.Cluster, instanceGroups []*kops.Instan
 	return &configBuilder, nil
 }
 
+// imagesForRole returns the images to preload on an instance with the given role.
+//
+// The images are computed per individual role, so a composite role such as
+// "APIServer,Scheduler" gets the union of the images for each of its roles, with images shared
+// between them (kube-proxy, the kOps images) listed once.
+func (n *nodeUpConfigBuilder) imagesForRole(role kops.InstanceGroupRole) map[architectures.Architecture][]*nodeup.Image {
+	roles := role.Roles()
+	if len(roles) == 1 {
+		return n.images[roles[0]]
+	}
+
+	var merged map[architectures.Architecture][]*nodeup.Image
+	seen := make(map[architectures.Architecture]map[string]bool)
+	for _, r := range roles {
+		for arch, images := range n.images[r] {
+			if merged == nil {
+				merged = make(map[architectures.Architecture][]*nodeup.Image)
+			}
+			if seen[arch] == nil {
+				seen[arch] = make(map[string]bool)
+			}
+			for _, image := range images {
+				key := image.Hash + "|" + strings.Join(image.Sources, ",")
+				if seen[arch][key] {
+					continue
+				}
+				seen[arch][key] = true
+				merged[arch] = append(merged[arch], image)
+			}
+		}
+	}
+	return merged
+}
+
 // BuildConfig returns the NodeUp config and auxiliary config.
 func (n *nodeUpConfigBuilder) BuildConfig(ig *kops.InstanceGroup, wellKnownAddresses model.WellKnownAddresses, keysets map[string]*fi.Keyset) (*nodeup.Config, *nodeup.BootConfig, error) {
 	cluster := n.cluster
@@ -355,8 +389,10 @@ func (n *nodeUpConfigBuilder) BuildConfig(ig *kops.InstanceGroup, wellKnownAddre
 		bootConfig.ConfigBase = new(n.configBase.Path())
 	}
 
+	// A composite role such as "APIServer,Scheduler" matches anything declared for any one of
+	// its roles; the static manifests and files are declared per individual role.
 	for _, manifest := range n.assetBuilder.StaticManifests() {
-		if !manifest.AppliesToRole(role) {
+		if !slices.ContainsFunc(role.Roles(), manifest.AppliesToRole) {
 			continue
 		}
 
@@ -367,14 +403,7 @@ func (n *nodeUpConfigBuilder) BuildConfig(ig *kops.InstanceGroup, wellKnownAddre
 	}
 
 	for _, staticFile := range n.assetBuilder.StaticFiles() {
-		match := false
-		for _, r := range staticFile.Roles {
-			if r == role {
-				match = true
-			}
-		}
-
-		if !match {
+		if !slices.ContainsFunc(staticFile.Roles, role.HasRole) {
 			continue
 		}
 
@@ -384,7 +413,7 @@ func (n *nodeUpConfigBuilder) BuildConfig(ig *kops.InstanceGroup, wellKnownAddre
 		})
 	}
 
-	config.Images = n.images[role]
+	config.Images = n.imagesForRole(role)
 
 	if hostsEtcd {
 		for _, etcdCluster := range cluster.Spec.EtcdClusters {
