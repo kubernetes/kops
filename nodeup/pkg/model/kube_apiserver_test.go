@@ -182,6 +182,16 @@ func TestDeddicatedAPIServerBuilder(t *testing.T) {
 	})
 }
 
+// TestLocalOnlyAPIServerBuilder covers an API server that only serves the kube-scheduler beside
+// it. It must not add itself to the endpoints of the in-cluster "kubernetes" Service, which pods
+// use to reach the API, because nothing off the instance can reach it.
+func TestLocalOnlyAPIServerBuilder(t *testing.T) {
+	RunGoldenTest(t, "tests/golden/local-only-apiserver", "kube-apiserver", func(nodeupModelContext *NodeupModelContext, target *fi.NodeupModelBuilderContext) error {
+		builder := KubeAPIServerBuilder{NodeupModelContext: nodeupModelContext}
+		return builder.Build(target)
+	})
+}
+
 func TestWithoutEtcdEventsAPIServerBuilder(t *testing.T) {
 	RunGoldenTest(t, "tests/golden/without-etcd-events", "kube-apiserver", func(nodeupModelContext *NodeupModelContext, target *fi.NodeupModelBuilderContext) error {
 		builder := KubeAPIServerBuilder{NodeupModelContext: nodeupModelContext}

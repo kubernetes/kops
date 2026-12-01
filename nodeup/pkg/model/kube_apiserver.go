@@ -627,6 +627,11 @@ func (b *KubeAPIServerBuilder) buildPod(ctx context.Context, kubeAPIServer *kops
 	if err != nil {
 		return nil, fmt.Errorf("error building kube-apiserver flags: %v", err)
 	}
+	if b.NodeupConfig.APIServerConfig.DisableEndpointReconciler {
+		// Keep this API server out of the endpoints of the in-cluster "kubernetes" Service; see
+		// nodeup.APIServerConfig.DisableEndpointReconciler.
+		flags = append(flags, "--endpoint-reconciler-type=none")
+	}
 
 	pod := &v1.Pod{
 		TypeMeta: metav1.TypeMeta{
