@@ -902,6 +902,21 @@ func validateHostedComponents(g *kops.InstanceGroup) field.ErrorList {
 	if len(g.Spec.HostedComponents) > 0 && !g.IsControlPlaneType() {
 		allErrs = append(allErrs, field.Forbidden(basePath,
 			"cluster components can only be hosted on a control-plane InstanceGroup"))
+	} else if len(g.Spec.HostedComponents) > 0 {
+		role := g.Spec.Role
+		switch {
+		case !g.RunsAPIServer():
+			// cloud-controller-manager and kops-controller talk to the API server on
+			// localhost, and kops-controller's serving certificate is only issued to
+			// instances running an API server.
+			allErrs = append(allErrs, field.Forbidden(basePath,
+				"cluster components can only be hosted on an InstanceGroup that runs an API server"))
+		case !role.HasControlPlane() && (role.HasEtcd() || role.HasScheduler() || role.HasKubeControllerManager()):
+			// Each of these roles adds a NoSchedule taint that not every hosted component
+			// tolerates (kops-controller, for one, does not), so it would never be scheduled.
+			allErrs = append(allErrs, field.Forbidden(basePath,
+				"cluster components cannot be hosted on an InstanceGroup that also has the Etcd, Scheduler or KubeControllerManager role"))
+		}
 	}
 
 	return allErrs
