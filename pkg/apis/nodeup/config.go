@@ -509,7 +509,30 @@ func buildGVisorConfig(instanceGroup *kops.InstanceGroup) *kops.GVisorConfig {
 }
 
 // buildkubeProxy builds the kube-proxy configuration for an instance group.
+// needsKubeProxy reports whether instances of the given instance group need kube-proxy.
+//
+// Worker nodes need it for their pods. Among control-plane instances, those running a
+// kube-apiserver need it whatever else they run, including an API server that only serves the
+// kube-scheduler or kube-controller-manager beside it, because the API server calls admission
+// webhooks and aggregated APIs through their Service ClusterIPs. Dedicated etcd, kube-scheduler
+// and kube-controller-manager instances need it only when a CSI node plugin runs there, because
+// the plugin reaches the API server through the "kubernetes" Service.
+func needsKubeProxy(cluster *kops.Cluster, instanceGroup *kops.InstanceGroup) bool {
+	role := instanceGroup.Spec.Role
+	if role.HasAPIServer() || role.HasControlPlane() {
+		return true
+	}
+	if role.HasEtcd() || role.HasKubeControllerManager() || role.HasScheduler() {
+		return cluster.InstallsCSINodePluginOnEveryNode()
+	}
+	return true
+}
+
 func buildKubeProxy(cluster *kops.Cluster, instanceGroup *kops.InstanceGroup) *kops.KubeProxyConfig {
+	if !needsKubeProxy(cluster, instanceGroup) {
+		return nil
+	}
+
 	config := &kops.KubeProxyConfig{}
 	if cluster.Spec.KubeProxy != nil {
 		config = cluster.Spec.KubeProxy

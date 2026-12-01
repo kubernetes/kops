@@ -22,7 +22,6 @@ import (
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/klog/v2"
-	"k8s.io/kops/pkg/apis/kops"
 	"k8s.io/kops/pkg/flagbuilder"
 	"k8s.io/kops/pkg/k8scodecs"
 	"k8s.io/kops/pkg/kubemanifest"
@@ -38,31 +37,13 @@ type KubeProxyBuilder struct {
 
 var _ fi.NodeupModelBuilder = &KubeProxyBuilder{}
 
-// needsKubeProxy reports whether an instance with the given role needs kube-proxy.
-//
-// Worker nodes need it for their pods. Among control-plane instances only those running an API
-// server (kube-apiserver) need it, because the API server calls admission webhooks and
-// aggregated APIs through their Service ClusterIPs. That holds whatever else the instance runs,
-// including an API server that only serves the kube-scheduler or kube-controller-manager beside
-// it. Dedicated etcd, kube-scheduler and kube-controller-manager instances do not.
-func needsKubeProxy(role kops.InstanceGroupRole) bool {
-	if role.HasAPIServer() || role.HasControlPlane() {
-		return true
-	}
-	return !(role.HasEtcd() || role.HasKubeControllerManager() || role.HasScheduler())
-}
-
 // Build is responsible for building the kube-proxy manifest
 // TODO we should probably change this to a daemonset in the future and follow the kubeadm path
 func (b *KubeProxyBuilder) Build(c *fi.NodeupModelBuilderContext) error {
+	// The kube-proxy configuration is left out for instances that don't need kube-proxy; see
+	// nodeup.needsKubeProxy.
 	if b.NodeupConfig.KubeProxy == nil {
 		klog.V(2).Infof("Kube-proxy is disabled, will not create configuration for it.")
-		return nil
-	}
-
-	role := b.BootConfig.InstanceGroupRole
-	if !needsKubeProxy(role) {
-		klog.V(2).Infof("Kube-proxy is disabled, role %s does not need kube-proxy.", role)
 		return nil
 	}
 
