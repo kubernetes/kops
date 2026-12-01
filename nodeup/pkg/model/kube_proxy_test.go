@@ -167,3 +167,39 @@ func TestKubeProxyBuilderARM64(t *testing.T) {
 		return builder.Build(target)
 	})
 }
+
+// TestNeedsKubeProxy checks that kube-proxy runs on every instance with a kube-apiserver,
+// whatever else it runs, and on worker nodes, but not on dedicated etcd, kube-scheduler or
+// kube-controller-manager instances.
+func TestNeedsKubeProxy(t *testing.T) {
+	const sep = kops.RoleSeparator
+	grid := []struct {
+		role kops.InstanceGroupRole
+		want bool
+	}{
+		{kops.InstanceGroupRoleNode, true},
+		{kops.InstanceGroupRoleControlPlane, true},
+		{kops.InstanceGroupRoleAPIServer, true},
+
+		{kops.InstanceGroupRoleEtcd, false},
+		{kops.InstanceGroupRoleScheduler, false},
+		{kops.InstanceGroupRoleKubeControllerManager, false},
+		{kops.InstanceGroupRoleScheduler + sep + kops.InstanceGroupRoleKubeControllerManager, false},
+		{kops.InstanceGroupRoleEtcd + sep + kops.InstanceGroupRoleScheduler + sep + kops.InstanceGroupRoleKubeControllerManager, false},
+
+		{kops.InstanceGroupRoleAPIServer + sep + kops.InstanceGroupRoleEtcd, true},
+		{kops.InstanceGroupRoleAPIServer + sep + kops.InstanceGroupRoleScheduler, true},
+		{kops.InstanceGroupRoleAPIServer + sep + kops.InstanceGroupRoleKubeControllerManager, true},
+		{kops.InstanceGroupRoleAPIServer + sep + kops.InstanceGroupRoleEtcd + sep + kops.InstanceGroupRoleScheduler + sep + kops.InstanceGroupRoleKubeControllerManager, true},
+		// Order within a composite role does not matter.
+		{kops.InstanceGroupRoleScheduler + sep + kops.InstanceGroupRoleAPIServer, true},
+	}
+
+	for _, g := range grid {
+		t.Run(string(g.role), func(t *testing.T) {
+			if got := needsKubeProxy(g.role); got != g.want {
+				t.Errorf("needsKubeProxy(%q) = %v, want %v", g.role, got, g.want)
+			}
+		})
+	}
+}
