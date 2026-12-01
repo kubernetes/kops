@@ -113,7 +113,7 @@ ClusterName: minimal-gce-multirole.example.com
 ConfigBase: memfs://tests/minimal-gce-multirole.example.com
 InstanceGroupName: kcm-us-test1-a
 InstanceGroupRole: APIServer,KubeControllerManager
-NodeupConfigHash: mf7LLvKBju78G2369wS1Iww11+zBjCR4BhibPZV1TOk=
+NodeupConfigHash: eYwNfRTO0vbohyLTiavdVOPN6d0+RtR7nfoNiBmPU60=
 
 __EOF_KUBE_ENV
 

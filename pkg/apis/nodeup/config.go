@@ -221,6 +221,13 @@ type APIServerConfig struct {
 	EncryptionConfigSecretHash string `json:",omitempty"`
 	// ServiceAccountPublicKeys are the service-account public keys to trust.
 	ServiceAccountPublicKeys string
+	// DisableEndpointReconciler stops this API server from adding its own address to the
+	// endpoints of the in-cluster "kubernetes" Service. It is set on API servers that do not
+	// serve the cluster-internal API endpoint, such as one that only serves the
+	// kube-scheduler or kube-controller-manager beside it, or one reserved for clients outside
+	// the cluster. Pods reach the API server through that Service, so listing an API server
+	// they cannot, or should not, reach would make in-cluster API calls fail intermittently.
+	DisableEndpointReconciler bool `json:",omitempty"`
 }
 
 // ControlPlaneConfig is additional configuration for control-plane nodes.
@@ -392,6 +399,10 @@ func NewConfig(cluster *kops.Cluster, instanceGroup *kops.InstanceGroup) (*Confi
 		if cluster.Spec.API.LoadBalancer != nil && cluster.Spec.API.LoadBalancer.UseForInternalAPI {
 			config.APIServerConfig.API.LoadBalancer = &kops.LoadBalancerAccessSpec{UseForInternalAPI: true}
 		}
+		// Only API servers that serve the cluster-internal endpoint belong behind the
+		// "kubernetes" Service. Cluster validation guarantees at least one instance group
+		// serves it, so the Service always keeps an endpoint.
+		config.APIServerConfig.DisableEndpointReconciler = !instanceGroup.ServesWellKnownService(kops.WellKnownServiceKubeAPIServerInternal)
 	}
 
 	if instanceGroup.RunsAPIServer() || instanceGroup.RunsEtcd() || instanceGroup.RunsKubeControllerManager() || instanceGroup.RunsScheduler() {

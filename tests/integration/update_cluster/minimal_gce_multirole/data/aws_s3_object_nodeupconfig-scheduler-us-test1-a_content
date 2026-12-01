@@ -4,6 +4,7 @@ APIServerConfig:
       useForInternalAPI: true
     publicName: api.minimal-gce-multirole.example.com
   ClusterDNSDomain: cluster.local
+  DisableEndpointReconciler: true
   KubeAPIServer:
     allowPrivileged: true
     anonymousAuth: false

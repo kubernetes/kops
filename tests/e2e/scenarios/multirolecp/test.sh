@@ -123,6 +123,21 @@ for ig_component in "scheduler:kube-scheduler" "kcm:kube-controller-manager"; do
   done
 done
 
+# Pods reach the API server through the in-cluster "kubernetes" Service. Only the internal API
+# server serves that endpoint: the external one is reserved for clients outside the cluster, and
+# the ones beside the scheduler and controller-manager are not reachable off their instance at
+# all. Any of them appearing in the Service's endpoints would make in-cluster API calls fail
+# intermittently.
+internal_node=$(kubectl get nodes -l "kops.k8s.io/instancegroup=internal-${ZONE}" -o name | head -1)
+internal_ip=$(kubectl get "${internal_node}" -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')
+endpoints=$(kubectl get endpointslices -n default -l kubernetes.io/service-name=kubernetes -o jsonpath='{.items[*].endpoints[*].addresses[*]}')
+if [[ -n "${internal_ip}" && "${endpoints}" == "${internal_ip}" ]]; then
+  echo "ok: the kubernetes Service only lists the internal API server (${internal_ip})"
+else
+  echo "FAIL: the kubernetes Service lists ${endpoints:-nothing}, expected only the internal API server (${internal_ip:-unknown})"
+  fail=1
+fi
+
 kubectl get pods -n kube-system -o wide
 
 if [[ "${fail}" != "0" ]]; then
