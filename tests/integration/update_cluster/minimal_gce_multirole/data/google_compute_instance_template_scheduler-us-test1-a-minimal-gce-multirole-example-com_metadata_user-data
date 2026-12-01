@@ -113,7 +113,7 @@ ClusterName: minimal-gce-multirole.example.com
 ConfigBase: memfs://tests/minimal-gce-multirole.example.com
 InstanceGroupName: scheduler-us-test1-a
 InstanceGroupRole: APIServer,Scheduler
-NodeupConfigHash: SJtlcHwi6cEc21x8ugBwsVAGkn2MtUrzpIWMO7PB+Es=
+NodeupConfigHash: 54NNG6ixQ1efjODzKdM8HNY4lUk0caN6alw4oEHryvw=
 
 __EOF_KUBE_ENV
 
