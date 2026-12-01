@@ -1927,6 +1927,30 @@ func TestValidateHostedComponents(t *testing.T) {
 			Components:     []kops.ClusterComponent{kops.ClusterComponentKopsChannel},
 			ExpectedErrors: []string{"Forbidden::spec.hostedComponents"},
 		},
+		{
+			Description:    "an etcd group has no API server for the components to talk to",
+			Role:           kops.InstanceGroupRoleEtcd,
+			Components:     []kops.ClusterComponent{kops.ClusterComponentCloudControllerManager},
+			ExpectedErrors: []string{"Forbidden::spec.hostedComponents"},
+		},
+		{
+			Description:    "a scheduler group has no API server for the components to talk to",
+			Role:           kops.InstanceGroupRoleScheduler,
+			Components:     []kops.ClusterComponent{kops.ClusterComponentKopsController},
+			ExpectedErrors: []string{"Forbidden::spec.hostedComponents"},
+		},
+		{
+			Description:    "the scheduler taint on an API server and scheduler group repels kops-controller",
+			Role:           kops.InstanceGroupRoleAPIServer + kops.RoleSeparator + kops.InstanceGroupRoleScheduler,
+			Components:     []kops.ClusterComponent{kops.ClusterComponentKopsController},
+			ExpectedErrors: []string{"Forbidden::spec.hostedComponents"},
+		},
+		{
+			Description:    "the controller-manager taint on an API server and controller-manager group repels kops-controller",
+			Role:           kops.InstanceGroupRoleAPIServer + kops.RoleSeparator + kops.InstanceGroupRoleKubeControllerManager,
+			Components:     []kops.ClusterComponent{kops.ClusterComponentKopsController},
+			ExpectedErrors: []string{"Forbidden::spec.hostedComponents"},
+		},
 	}
 
 	for _, g := range grid {
