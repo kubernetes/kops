@@ -27,7 +27,7 @@ if [[ "${CLOUD_PROVIDER}" == "gce" ]]; then
     --set=spec.rootVolume.type=hyperdisk-balanced \
     --set=spec.image="${INSTANCE_IMAGE:-ubuntu-os-cloud/ubuntu-2404-noble-amd64-v20261016}"
 elif [[ "${CLOUD_PROVIDER}" == "aws" ]]; then
-  kops create instancegroup addons --edit=false --role node --subnet us-east-2a \
+  kops create instancegroup addons --edit=false --role node --subnet us-east-2a,us-east-2b,us-east-2c \
     --machine-type="${ADDONS_NODE_SIZE:-c7a.8xlarge}"
   kops edit instancegroup addons --set=spec.maxSize=1 --set=spec.minSize=1 \
     --set=spec.image="${INSTANCE_IMAGE:-ssm:/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id}"
