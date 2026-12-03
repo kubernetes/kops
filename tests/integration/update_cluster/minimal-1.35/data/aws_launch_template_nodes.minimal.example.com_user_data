@@ -137,7 +137,7 @@ ConfigServer:
   - https://kops-controller.internal.minimal.example.com:3988/
 InstanceGroupName: nodes
 InstanceGroupRole: Node
-NodeupConfigHash: AYWqG+o5ysYwZZc8rvxspXh1mfw0D7QOgoOTdLJQ+64=
+NodeupConfigHash: <normalized>
 
 __EOF_KUBE_ENV
 

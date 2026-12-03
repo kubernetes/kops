@@ -113,7 +113,7 @@ ClusterName: minimal.example.com
 ConfigBase: memfs://tests/minimal.example.com
 InstanceGroupName: master-us-test1-a
 InstanceGroupRole: ControlPlane
-NodeupConfigHash: ifCIJNuZrmrUB9r/wTyh4g8ZxDaY6gGmmLeBXOhxN1I=
+NodeupConfigHash: <normalized>
 
 __EOF_KUBE_ENV
 
