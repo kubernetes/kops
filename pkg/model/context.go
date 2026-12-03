@@ -363,8 +363,6 @@ func (b *KopsModelContext) UseSSHKey() bool {
 
 // KubernetesVersion parses the semver version of kubernetes, from the cluster spec
 func (b *KopsModelContext) KubernetesVersion() semver.Version {
-	// TODO: Remove copy-pasting c.f. https://github.com/kubernetes/kops/blob/master/pkg/model/components/context.go#L32
-
 	kubernetesVersion := b.Cluster.Spec.KubernetesVersion
 
 	if kubernetesVersion == "" {
