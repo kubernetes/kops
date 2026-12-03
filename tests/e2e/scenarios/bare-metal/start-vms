@@ -85,10 +85,10 @@ fi
 
 # Download boot disk
 cd ${WORKDIR}
-IMAGE_VERSION="20251006-2257"
-if [[ ! -f debian-12-generic-amd64-${IMAGE_VERSION}.qcow2 ]]; then
-  echo "Downloading debian-12-generic-amd64-${IMAGE_VERSION}.qcow2"
-  wget --no-verbose -N https://cloud.debian.org/images/cloud/bookworm/${IMAGE_VERSION}/debian-12-generic-amd64-${IMAGE_VERSION}.qcow2
+IMAGE_VERSION="20261130-2678"
+if [[ ! -f debian-13-generic-amd64-${IMAGE_VERSION}.qcow2 ]]; then
+  echo "Downloading debian-13-generic-amd64-${IMAGE_VERSION}.qcow2"
+  wget --no-verbose -N https://cloud.debian.org/images/cloud/trixie/${IMAGE_VERSION}/debian-13-generic-amd64-${IMAGE_VERSION}.qcow2
 fi
 
 # Create bridge
@@ -197,7 +197,7 @@ EOF
 
   genisoimage  -output seed.iso -volid cidata -joliet -rock user-data meta-data
 
-  qemu-img create -b ../debian-12-generic-amd64-${IMAGE_VERSION}.qcow2 -F qcow2 -f qcow2 root.qcow2 20G
+  qemu-img create -b ../debian-13-generic-amd64-${IMAGE_VERSION}.qcow2 -F qcow2 -f qcow2 root.qcow2 20G
 
   # TODO: Create tuntap with user $(whoami) - might need less sudo?
   sudo ip tuntap add dev tap-${vm_name} mode tap
