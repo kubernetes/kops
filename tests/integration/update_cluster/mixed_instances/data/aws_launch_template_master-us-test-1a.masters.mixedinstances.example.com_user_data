@@ -114,7 +114,7 @@ ClusterName: mixedinstances.example.com
 ConfigBase: memfs://clusters.example.com/mixedinstances.example.com
 InstanceGroupName: master-us-test-1a
 InstanceGroupRole: ControlPlane
-NodeupConfigHash: Mm7HIjSZol+ybvTucwL+e7k0Yaju7LPo1qK/OY5QMX4=
+NodeupConfigHash: <normalized>
 
 __EOF_KUBE_ENV
 

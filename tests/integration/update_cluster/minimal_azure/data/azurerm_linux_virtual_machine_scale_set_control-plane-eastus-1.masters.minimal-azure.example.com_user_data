@@ -113,7 +113,7 @@ ClusterName: minimal-azure.example.com
 ConfigBase: memfs://tests/minimal-azure.example.com
 InstanceGroupName: control-plane-eastus-1
 InstanceGroupRole: ControlPlane
-NodeupConfigHash: PERJYvr5aJuKpAh0XmECWhtkboCxWFziAT8flwwENdU=
+NodeupConfigHash: <normalized>
 
 __EOF_KUBE_ENV
 

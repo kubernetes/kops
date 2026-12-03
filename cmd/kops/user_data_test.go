@@ -31,7 +31,27 @@ import (
 	"k8s.io/kops/pkg/testutils/golden"
 )
 
-var compressedKubeEnv = regexp.MustCompile(`(?m)^echo ("[^"\n]*") \| base64 -d \| gzip -d > conf/kube_env\.yaml$`)
+var (
+	compressedKubeEnv = regexp.MustCompile(`(?m)^echo ("[^"\n]*") \| base64 -d \| gzip -d > conf/kube_env\.yaml$`)
+	nodeupConfigHash  = regexp.MustCompile(`NodeupConfigHash: [A-Za-z0-9+/]+=*`)
+)
+
+// isUserDataFile reports whether filename is a rendered node user-data or bootstrap script.
+// Addon manifests that embed user-data (such as Karpenter or Hetzner cluster-autoscaler) are
+// excluded because their exact bytes are hashed into addons-bootstrap_content.
+func isUserDataFile(filename string) bool {
+	return strings.HasSuffix(filename, "_user_data") ||
+		strings.HasSuffix(filename, "_user-data") ||
+		strings.HasSuffix(filename, "_startup-script") ||
+		(strings.HasPrefix(filename, "aws_s3_object_nodeupscript-") && strings.HasSuffix(filename, "_content"))
+}
+
+// normalizeNodeupConfigHash replaces base64 NodeupConfigHash values with a fixed
+// placeholder so golden integration fixtures do not churn on every nodeup config change.
+// Matching only base64 characters preserves failures if the hash is empty or malformed.
+func normalizeNodeupConfigHash(input string) string {
+	return nodeupConfigHash.ReplaceAllString(input, "NodeupConfigHash: <normalized>")
+}
 
 // normalizeUserData compares the bytes installed by the bootstrap script, since
 // Go's gzip encoder may produce different bytes across toolchain versions.
@@ -57,7 +77,7 @@ func normalizeUserData(input string) (string, error) {
 			return "", fmt.Errorf("reading kube_env gzip: %w", err)
 		}
 		result.WriteString(input[end:start])
-		result.WriteString(strconv.Quote(string(payload)))
+		result.WriteString(strconv.Quote(normalizeNodeupConfigHash(string(payload))))
 		end = stop
 	}
 	result.WriteString(input[end:])
@@ -102,14 +122,15 @@ func TestNormalizeUserData(t *testing.T) {
 	script := func(encoded string) string {
 		return "#!/bin/bash\n" + `echo "` + encoded + `" | base64 -d | gzip -d > conf/kube_env.yaml` + "\necho done\n"
 	}
-	payload := "clusterName: test.example.com\nnodeAddresses:\n" + strings.Repeat("  - 10.0.0.1\n", 16)
+	payload := "clusterName: test.example.com\nNodeupConfigHash: N1HLPNjKehQaL/8yIyPIaRU5WHknebveu6VSIkahN+8=\nnodeAddresses:\n" + strings.Repeat("  - 10.0.0.1\n", 16)
+	normalizedPayload := normalizeNodeupConfigHash(payload)
 	encoded := encode(payload, gzip.DefaultCompression)
 	expected := script(encoded)
 	normalized, err := normalizeUserData(expected)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := strings.TrimSpace(script("")); strings.Replace(normalized, strconv.Quote(payload), `""`, 1) != want {
+	if want := strings.TrimSpace(script("")); strings.Replace(normalized, strconv.Quote(normalizedPayload), `""`, 1) != want {
 		t.Fatal("normalization changed the surrounding script or decoded payload")
 	}
 	otherEncoding := encode(payload, gzip.NoCompression)
@@ -131,6 +152,7 @@ func TestNormalizeUserData(t *testing.T) {
 	}{
 		{name: "same encoding", input: expected, equal: true},
 		{name: "different encoding", input: script(otherEncoding), equal: true},
+		{name: "different NodeupConfigHash", input: script(encode(strings.Replace(payload, "N1HLPNjKehQaL/8yIyPIaRU5WHknebveu6VSIkahN+8=", "i5Xohu7copdljD4MvFlBOZzkIGIq7jywZQICyj+CXBU=", 1), gzip.DefaultCompression)), equal: true},
 		{name: "Windows fixture line endings", input: strings.ReplaceAll(expected, "\n", "\r\n"), equal: true},
 		{name: "changed YAML", input: script(encode(payload+"changed: true\n", gzip.DefaultCompression))},
 		{name: "changed YAML whitespace", input: script(encode(strings.TrimSuffix(payload, "\n"), gzip.DefaultCompression))},
@@ -151,6 +173,46 @@ func TestNormalizeUserData(t *testing.T) {
 			}
 			if err == nil && (actual == normalized) != tc.equal {
 				t.Errorf("normalized equality = %v, want %v", actual == normalized, tc.equal)
+			}
+		})
+	}
+}
+
+func TestNormalizeNodeupConfigHash(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "top-level yaml line",
+			input: "InstanceGroupRole: Node\nNodeupConfigHash: N1HLPNjKehQaL/8yIyPIaRU5WHknebveu6VSIkahN+8=\n\n__EOF_KUBE_ENV",
+			want:  "InstanceGroupRole: Node\nNodeupConfigHash: <normalized>\n\n__EOF_KUBE_ENV",
+		},
+		{
+			name:  "indented yaml line",
+			input: "    NodeupConfigHash: gFKadqYAAJvVsh8rz1V1U9cArOw62QIas9Nemt4K0U0=\n",
+			want:  "    NodeupConfigHash: <normalized>\n",
+		},
+		{
+			name:  "json escaped string preserves trailing content",
+			input: `"userData": "InstanceGroupRole: Node\nNodeupConfigHash: N+Gma84y4Y1LsVGD7UlqA2WlhS6dudaR5SH8RIrXsjI=\n\n__EOF_KUBE_ENV\n"`,
+			want:  `"userData": "InstanceGroupRole: Node\nNodeupConfigHash: <normalized>\n\n__EOF_KUBE_ENV\n"`,
+		},
+		{
+			name:  "already normalized unchanged",
+			input: "NodeupConfigHash: <normalized>\n",
+			want:  "NodeupConfigHash: <normalized>\n",
+		},
+		{
+			name:  "empty value not masked",
+			input: "NodeupConfigHash: \n",
+			want:  "NodeupConfigHash: \n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := normalizeNodeupConfigHash(tc.input); got != tc.want {
+				t.Errorf("normalizeNodeupConfigHash() = %q, want %q", got, tc.want)
 			}
 		})
 	}
