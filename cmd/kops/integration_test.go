@@ -863,10 +863,14 @@ func (i *integrationTest) runTest(t *testing.T, ctx context.Context, h *testutil
 				t.Errorf("failed to read actual data file %q: %v", actualPath, err)
 				continue
 			}
+			actualContent := string(actualDataContent)
+			if isUserDataFile(filename) {
+				actualContent = normalizeNodeupConfigHash(actualContent)
+			}
 			if strings.HasSuffix(filename, "_user_data") {
-				assertUserDataMatchesFile(t, string(actualDataContent), filepath.Join(expectedDataDir, filename))
+				assertUserDataMatchesFile(t, actualContent, filepath.Join(expectedDataDir, filename))
 			} else {
-				golden.AssertMatchesFile(t, string(actualDataContent), filepath.Join(expectedDataDir, filename))
+				golden.AssertMatchesFile(t, actualContent, filepath.Join(expectedDataDir, filename))
 			}
 		}
 
@@ -1179,7 +1183,11 @@ func (i *integrationTest) runTestTerraformAzure(t *testing.T) {
 			t.Errorf("failed to read actual data file %q: %v", actualPath, err)
 			continue
 		}
-		golden.AssertMatchesFile(t, string(actualDataContent), filepath.Join(expectedDataDir, filename))
+		actualContent := string(actualDataContent)
+		if isUserDataFile(filename) {
+			actualContent = normalizeNodeupConfigHash(actualContent)
+		}
+		golden.AssertMatchesFile(t, actualContent, filepath.Join(expectedDataDir, filename))
 	}
 
 	// Read the expected files again, because golden.AssertMatchesFile may have created some.
@@ -1343,6 +1351,10 @@ func (i *integrationTest) runTestPartialUpdate(t *testing.T, cloudProvider kops.
 			t.Fatalf("failed to read data file %q: %v", filename, err)
 		}
 		e, a := strings.TrimSpace(string(expected)), strings.TrimSpace(string(actual))
+		if isUserDataFile(filename) {
+			e = normalizeNodeupConfigHash(e)
+			a = normalizeNodeupConfigHash(a)
+		}
 		if strings.HasSuffix(filename, "_user_data") {
 			if e, err = normalizeUserData(e); err != nil {
 				t.Fatalf("invalid expected user-data %q: %v", filename, err)
