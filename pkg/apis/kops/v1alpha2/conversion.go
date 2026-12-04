@@ -210,7 +210,7 @@ func Convert_v1alpha2_ClusterSpec_To_kops_ClusterSpec(in *ClusterSpec, out *kops
 		}
 		if in.CloudConfig.GCEUseStartupScript != nil {
 			if out.CloudProvider.GCE == nil {
-				return field.Forbidden(field.NewPath("spec").Child("cloudConfig", "gceStartupScript"), "GCE Startup Script supports only GCE")
+				return field.Forbidden(field.NewPath("spec").Child("cloudConfig", "gceUseStartupScript"), "GCE Startup Script supports only GCE")
 			}
 			out.CloudProvider.GCE.UseStartupScript = in.CloudConfig.GCEUseStartupScript
 		}

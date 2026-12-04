@@ -129,11 +129,11 @@ func (b *AutoscalingGroupModelBuilder) buildInstanceTemplate(c *fi.CloudupModelB
 		}
 
 		if startupScript != nil {
-			if !fi.ValueOf(b.Cluster.Spec.CloudProvider.GCE.UseStartupScript) {
+			if gce.UseStartupScript(b.Cluster.Spec.CloudProvider.GCE, ig) {
+				t.Metadata["startup-script"] = startupScript
+			} else {
 				// Use "user-data" instead of "startup-script", for compatibility with cloud-init
 				t.Metadata["user-data"] = startupScript
-			} else {
-				t.Metadata["startup-script"] = startupScript
 			}
 		}
 
