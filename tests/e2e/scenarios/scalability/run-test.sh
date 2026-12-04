@@ -161,6 +161,8 @@ create_args+=("--set spec.kubeProxy.metricsBindAddress=0.0.0.0:10249")
 if [[ "${KUBE_NODE_COUNT:-100}" -ge 5000 ]]; then
   create_args+=("--set spec.kubeDNS.memoryRequest=340Mi")
   create_args+=("--set spec.kubeDNS.memoryLimit=340Mi")
+  # Match periodic ci-kubernetes-e2e-gce-scale-performance-5000 (20 KB pods) for apples-to-apples comparison.
+  export CL2_REALISTIC_POD_SIZE_KB="${CL2_REALISTIC_POD_SIZE_KB:-20}"
 fi
 create_args+=("--node-count=${KUBE_NODE_COUNT:-100}")
 create_args+=("--control-plane-count=${CONTROL_PLANE_COUNT:-1}")
