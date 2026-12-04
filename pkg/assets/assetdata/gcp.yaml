@@ -4,7 +4,7 @@ filestores:
 # https://github.com/kubernetes/k8s.io/tree/main/artifacts/manifests/k8s-staging-provider-gcp
 
 files:
-  - name: v35.0.0/auth-provider-gcp/linux/amd64/auth-provider-gcp
-    sha256: b5852509ab5c950485794afd49a3fd1c3d6166db988c15b683d2373b7055300f
-  - name: v35.0.0/auth-provider-gcp/linux/arm64/auth-provider-gcp
-    sha256: 510aee27ef32a27b76e461e9084719365210d56166057b37db290a72dfecbffa
+  - name: v37.2.5/auth-provider-gcp/linux/amd64/auth-provider-gcp
+    sha256: 57cbc97436b391ac7a450c69bf04b6ba7c30c23f41e69d684279403367f5467f
+  - name: v37.2.5/auth-provider-gcp/linux/arm64/auth-provider-gcp
+    sha256: 70970f3bccf3d3b84318838b87b275edcf6631f191f105fae350365cdcf60e0d

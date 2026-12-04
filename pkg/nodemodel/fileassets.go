@@ -81,7 +81,7 @@ func BuildKubernetesFileAssets(ig model.InstanceGroup, assetBuilder *assets.Asse
 		case kops.CloudProviderGCE:
 			binaryLocation := ig.RawClusterSpec().CloudProvider.GCE.BinariesLocation
 			if binaryLocation == nil {
-				binaryLocation = new("https://artifacts.k8s.io/binaries/cloud-provider-gcp/v35.0.0")
+				binaryLocation = new("https://artifacts.k8s.io/binaries/cloud-provider-gcp/v37.2.5")
 			}
 
 			u, err := url.Parse(fmt.Sprintf("%s/auth-provider-gcp/linux/%s/auth-provider-gcp", *binaryLocation, arch))
