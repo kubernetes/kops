@@ -150,7 +150,7 @@ create_args+=("--set spec.kubeAPIServer.enableContentionProfiling=${KOPS_CONTENT
 create_args+=("--set spec.kubeAPIServer.logLevel=3")
 create_args+=("--set spec.kubeAPIServer.deleteCollectionWorkers=16")
 create_args+=("--set spec.kubeAPIServer.compactionInterval=150s")
-create_args+=("--set spec.kubeAPIServer.image=ghcr.io/jefftree/kube-apiserver:v5-79bcca8-5kready@sha256:bde70deac49573c71a9416227ef6fd253dc16e2c4e3470c048c7130d933d39e6")
+create_args+=("--set spec.kubeAPIServer.image=ghcr.io/jefftree/kube-apiserver:v6-79bcca8-5kgreen@sha256:8f795ee84873931399841f74c699071f4ecd3a924692979c1576cd849a6d8644")
 
 # this is required for Prometheus server to scrape metrics endpoint on APIServer
 create_args+=("--set spec.kubeAPIServer.anonymousAuth=true")
