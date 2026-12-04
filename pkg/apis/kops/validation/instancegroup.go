@@ -343,6 +343,12 @@ func CrossValidateInstanceGroup(g *kops.InstanceGroup, cluster *kops.Cluster, cl
 		}
 	}
 
+	if cluster.GetCloudProvider() == kops.CloudProviderGCE {
+		if len(g.Spec.AdditionalUserData) > 0 && gce.UseStartupScript(cluster.Spec.CloudProvider.GCE, g) {
+			allErrs = append(allErrs, field.Forbidden(field.NewPath("spec", "additionalUserData"), "additionalUserData requires cloud-init (user-data) and cannot be used with GCE startup-script"))
+		}
+	}
+
 	if cluster.GetCloudProvider() == kops.CloudProviderAzure && g.Spec.RootVolume != nil && g.Spec.RootVolume.Type != nil {
 		types := slices.Concat(azure.ManagedOSDiskTypes, azure.EphemeralOSDiskPlacements)
 		allErrs = append(allErrs, IsValidValue(field.NewPath("spec", "rootVolume", "type"), g.Spec.RootVolume.Type, types)...)

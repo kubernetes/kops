@@ -1638,3 +1638,67 @@ func TestValidateInstanceGroupKubeletPackages(t *testing.T) {
 		testErrors(t, g.Description, errs, g.ExpectedErrors)
 	}
 }
+
+func TestCrossValidateGCEAdditionalUserData(t *testing.T) {
+	grid := []struct {
+		Description      string
+		UseStartupScript *bool
+		ExpectedErrors   []string
+	}{
+		{
+			Description:    "nil useStartupScript falls back to user-data when additionalUserData is set",
+			ExpectedErrors: []string{},
+		},
+		{
+			Description:      "explicit useStartupScript=false allows additionalUserData",
+			UseStartupScript: new(false),
+			ExpectedErrors:   []string{},
+		},
+		{
+			Description:      "explicit useStartupScript=true forbids additionalUserData",
+			UseStartupScript: new(true),
+			ExpectedErrors:   []string{"Forbidden::spec.additionalUserData"},
+		},
+	}
+
+	for _, g := range grid {
+		t.Run(g.Description, func(t *testing.T) {
+			cluster := &kops.Cluster{
+				ObjectMeta: v1.ObjectMeta{
+					Name: "test.example.com",
+				},
+				Spec: kops.ClusterSpec{
+					CloudProvider: kops.CloudProviderSpec{
+						GCE: &kops.GCESpec{
+							UseStartupScript: g.UseStartupScript,
+						},
+					},
+					Networking: kops.NetworkingSpec{
+						Subnets: []kops.ClusterSubnetSpec{
+							{Name: "us-central1"},
+						},
+					},
+				},
+			}
+			ig := &kops.InstanceGroup{
+				ObjectMeta: v1.ObjectMeta{
+					Name: "nodes",
+				},
+				Spec: kops.InstanceGroupSpec{
+					Role:    kops.InstanceGroupRoleNode,
+					Image:   "ubuntu-os-cloud/ubuntu-2404-noble-amd64-v20261105",
+					Subnets: []string{"us-central1"},
+					AdditionalUserData: []kops.UserData{
+						{
+							Name:    "custom.sh",
+							Type:    "text/x-shellscript",
+							Content: "#!/bin/bash\necho hello\n",
+						},
+					},
+				},
+			}
+			errs := CrossValidateInstanceGroup(ig, cluster, nil, false)
+			testErrors(t, g.Description, errs, g.ExpectedErrors)
+		})
+	}
+}

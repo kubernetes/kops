@@ -262,7 +262,10 @@ type GCESpec struct {
 	NodeInstancePrefix *string `json:"nodeInstancePrefix,omitempty"`
 	// PDCSIDriver is the config for the PD CSI driver.
 	PDCSIDriver *PDCSIDriver `json:"pdCSIDriver,omitempty"`
-	// UseStartupScript specifies enables using startup-script instead of user-data metadata.
+	// UseStartupScript controls whether GCE instances pass the node bootstrap script via
+	// the "startup-script" metadata key instead of "user-data" (cloud-init).
+	// When unset, kOps defaults to "startup-script" unless the instance group configures
+	// additionalUserData (which requires "user-data"). Set to false to force "user-data".
 	UseStartupScript *bool `json:"useStartupScript,omitempty"`
 
 	// BinariesLocation is the location of the GCE cloud provider binaries.
