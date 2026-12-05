@@ -1189,6 +1189,16 @@ func (b *BootstrapChannelBuilder) buildAddons(c *fi.CloudupModelBuilderContext) 
 			})
 			if b.UseServiceAccountExternalPermissions() {
 				serviceAccountRoles = append(serviceAccountRoles, &karpenter.ServiceAccount{})
+			} else {
+				// Without IRSA the controller runs on the host network of a control plane node, to
+				// reach the instance metadata service, which serves the credentials of the instance
+				// role. This variant has its own template, but the same id and location, so that
+				// a partial update finds the previous manifest after IRSA is switched on or off.
+				noIRSAManifest := "addons/" + key + "/" + id + "-no-irsa.yaml"
+				addon.Source = b.templates.Find(noIRSAManifest)
+				if addon.Source == nil {
+					return nil, nil, fmt.Errorf("unable to find manifest %s", noIRSAManifest)
+				}
 			}
 			addon.BuildPrune = true
 			addon.InstanceGroupKinds = karpenterInstanceGroupKinds

@@ -20,7 +20,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"k8s.io/kops/pkg/model/iam"
-	"k8s.io/kops/upup/pkg/fi"
 )
 
 // ServiceAccount represents the service-account used by Karpenter.
@@ -34,34 +33,7 @@ func (r *ServiceAccount) BuildAWSPolicy(b *iam.PolicyBuilder) (*iam.Policy, erro
 	clusterName := b.Cluster.ObjectMeta.Name
 	p := iam.NewPolicy(clusterName, b.Partition, b.Region)
 
-	// Instance groups with custom IAM instance profiles contain roles with names that kOps
-	// cannot predict.
-	useCustomInstanceProfiles := false
-	// The generated EC2NodeClass block device mappings carry the encryption keys of the root
-	// volume and of the additional volumes, which Karpenter has to be authorized to use.
-	useCustomerManagedKeys := false
-	for _, ig := range b.AllInstanceGroups {
-		if !ig.IsKarpenterManaged() {
-			continue
-		}
-		if ig.Spec.IAM != nil && ig.Spec.IAM.Profile != nil {
-			useCustomInstanceProfiles = true
-		}
-		if rootVolume := ig.Spec.RootVolume; rootVolume != nil {
-			if fi.ValueOf(rootVolume.Encryption) && fi.ValueOf(rootVolume.EncryptionKey) != "" {
-				useCustomerManagedKeys = true
-			}
-		}
-		for _, volume := range ig.Spec.Volumes {
-			// Encryption defaults to true; the EC2NodeClass omits the key for unencrypted volumes.
-			encrypted := volume.Encrypted == nil || *volume.Encrypted
-			if encrypted && fi.ValueOf(volume.Key) != "" {
-				useCustomerManagedKeys = true
-			}
-		}
-	}
-
-	if err := iam.AddKarpenterPermissions(p, useCustomInstanceProfiles, useCustomerManagedKeys); err != nil {
+	if err := b.AddKarpenterPermissions(p); err != nil {
 		return nil, err
 	}
 
