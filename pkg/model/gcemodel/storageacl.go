@@ -18,6 +18,8 @@ package gcemodel
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/util/sets"
@@ -119,26 +121,32 @@ func (b *StorageAclBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 		return nil
 	}
 
+	// Every control-plane-type instance group shares one service account, so several groups,
+	// with different roles, can map to the same email. Grant each service account the
+	// permissions of the most privileged role among the groups that use it (the earliest in
+	// the canonical order of AllInstanceGroupRoles, where the API server and etcd come before
+	// the scheduler and controller-manager). Choosing by map iteration order would make the
+	// result vary between runs, and could leave etcd without write access to its backups.
 	type serviceAccountRole struct {
 		ServiceAccount *gcetasks.ServiceAccount
 		Role           kops.InstanceGroupRole
 	}
-	serviceAccountRoles := make(map[serviceAccountRole]bool)
-	serviceAccountEmails := sets.NewString()
-
+	serviceAccountRoles := make(map[string]serviceAccountRole)
 	for _, ig := range b.InstanceGroups {
 		serviceAccount := b.LinkToServiceAccount(ig)
-		serviceAccountRoles[serviceAccountRole{ServiceAccount: serviceAccount, Role: ig.Spec.Role}] = true
+		// The IAM subject can only represent a single role; PrimaryRole is also what
+		// LinkToServiceAccount uses to choose the service account.
+		role := ig.Spec.Role.PrimaryRole()
+		email := fi.ValueOf(serviceAccount.Email)
+		existing, found := serviceAccountRoles[email]
+		if !found || slices.Index(kops.AllInstanceGroupRoles, role) < slices.Index(kops.AllInstanceGroupRoles, existing.Role) {
+			serviceAccountRoles[email] = serviceAccountRole{ServiceAccount: serviceAccount, Role: role}
+		}
 	}
 
-	for serviceAccountRole := range serviceAccountRoles {
+	for _, email := range slices.Sorted(maps.Keys(serviceAccountRoles)) {
+		serviceAccountRole := serviceAccountRoles[email]
 		role := serviceAccountRole.Role
-		email := *serviceAccountRole.ServiceAccount.Email
-
-		if serviceAccountEmails.Has(email) {
-			continue
-		}
-		serviceAccountEmails.Insert(email)
 
 		nodeRole, err := iam.BuildNodeRoleSubject(role, false)
 		if err != nil {

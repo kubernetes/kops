@@ -491,22 +491,25 @@ func (v *ValidationCluster) validateNodes(ctx context.Context, cloudGroups map[s
 				readyNodes = append(readyNodes, *node)
 			}
 
-			switch n.Role {
-			case "control-plane", "apiserver", "node":
-				if !ready && !toleratedNodes[node.Name] {
-					v.addError(&ValidationError{
-						Kind:          "Node",
-						Name:          node.Name,
-						Message:       fmt.Sprintf("node %q of role %q is not ready", node.Name, n.Role),
-						InstanceGroup: cloudGroup.InstanceGroup,
-					})
-				}
-
-				v.Nodes = append(v.Nodes, n)
-			default:
+			// Composite roles such as "apiserver_scheduler" have no single name to match, so
+			// decide from the instance group: anything running an API server, and worker
+			// nodes, must be ready.
+			ig := cloudGroup.InstanceGroup
+			if !ig.RunsAPIServer() && !ig.Spec.Role.HasNode() && ig.Spec.Role != "" {
 				klog.Warningf("ignoring node with role %q", n.Role)
-
+				continue
 			}
+
+			if !ready && !toleratedNodes[node.Name] {
+				v.addError(&ValidationError{
+					Kind:          "Node",
+					Name:          node.Name,
+					Message:       fmt.Sprintf("node %q of role %q is not ready", node.Name, n.Role),
+					InstanceGroup: cloudGroup.InstanceGroup,
+				})
+			}
+
+			v.Nodes = append(v.Nodes, n)
 		}
 	}
 

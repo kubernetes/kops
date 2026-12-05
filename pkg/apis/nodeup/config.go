@@ -50,6 +50,11 @@ type Config struct {
 	EtcdClusterNames []string `json:",omitempty"`
 	// EtcdManifests are the manifests for running etcd.
 	EtcdManifests []string `json:"etcdManifests,omitempty"`
+	// ChannelsNodeLabels are the labels kops-channels should apply to this instance's node,
+	// which is how the components kOps schedules rather than running as static pods are placed.
+	// Only set when the cluster places them explicitly, with spec.hostedComponents; otherwise
+	// the shared kops-channels manifest already carries the cluster-wide default.
+	ChannelsNodeLabels []string `json:"channelsNodeLabels,omitempty"`
 	// ChannelsManifest is the state-store path of the kops-channels static pod manifest,
 	// set on control-plane instance groups.
 	ChannelsManifest string `json:"channelsManifest,omitempty"`
@@ -216,6 +221,13 @@ type APIServerConfig struct {
 	EncryptionConfigSecretHash string `json:",omitempty"`
 	// ServiceAccountPublicKeys are the service-account public keys to trust.
 	ServiceAccountPublicKeys string
+	// DisableEndpointReconciler stops this API server from adding its own address to the
+	// endpoints of the in-cluster "kubernetes" Service. It is set on API servers that do not
+	// serve the cluster-internal API endpoint, such as one that only serves the
+	// kube-scheduler or kube-controller-manager beside it, or one reserved for clients outside
+	// the cluster. Pods reach the API server through that Service, so listing an API server
+	// they cannot, or should not, reach would make in-cluster API calls fail intermittently.
+	DisableEndpointReconciler bool `json:",omitempty"`
 }
 
 // ControlPlaneConfig is additional configuration for control-plane nodes.
@@ -387,6 +399,10 @@ func NewConfig(cluster *kops.Cluster, instanceGroup *kops.InstanceGroup) (*Confi
 		if cluster.Spec.API.LoadBalancer != nil && cluster.Spec.API.LoadBalancer.UseForInternalAPI {
 			config.APIServerConfig.API.LoadBalancer = &kops.LoadBalancerAccessSpec{UseForInternalAPI: true}
 		}
+		// Only API servers that serve the cluster-internal endpoint belong behind the
+		// "kubernetes" Service. Cluster validation guarantees at least one instance group
+		// serves it, so the Service always keeps an endpoint.
+		config.APIServerConfig.DisableEndpointReconciler = !instanceGroup.ServesWellKnownService(kops.WellKnownServiceKubeAPIServerInternal)
 	}
 
 	if instanceGroup.RunsAPIServer() || instanceGroup.RunsEtcd() || instanceGroup.RunsKubeControllerManager() || instanceGroup.RunsScheduler() {
@@ -409,19 +425,22 @@ func NewConfig(cluster *kops.Cluster, instanceGroup *kops.InstanceGroup) (*Confi
 			KubeControllerManager: *cluster.Spec.KubeControllerManager,
 			KubeScheduler:         *cluster.Spec.KubeScheduler,
 		}
-	} else if instanceGroup.IsKubeControllerManagerOnly() {
-		config.ControlPlaneConfig = &ControlPlaneConfig{
-			KubeControllerManager: *cluster.Spec.KubeControllerManager,
+	} else if instanceGroup.RunsKubeControllerManager() || instanceGroup.RunsScheduler() {
+		// Configure each component the group runs. These are not mutually exclusive: a group
+		// can carry both roles, or carry one alongside the API server it talks to.
+		config.ControlPlaneConfig = &ControlPlaneConfig{}
+		if instanceGroup.RunsKubeControllerManager() {
+			config.ControlPlaneConfig.KubeControllerManager = *cluster.Spec.KubeControllerManager
 		}
-		config.APIServerConfig = &APIServerConfig{
-			ClusterDNSDomain: cluster.Spec.ClusterDNSDomain,
+		if instanceGroup.RunsScheduler() {
+			config.ControlPlaneConfig.KubeScheduler = *cluster.Spec.KubeScheduler
 		}
-	} else if instanceGroup.IsSchedulerOnly() {
-		config.ControlPlaneConfig = &ControlPlaneConfig{
-			KubeScheduler: *cluster.Spec.KubeScheduler,
-		}
-		config.APIServerConfig = &APIServerConfig{
-			ClusterDNSDomain: cluster.Spec.ClusterDNSDomain,
+		// Both components need the cluster DNS domain. A group that also runs an API server has
+		// a fully populated APIServerConfig already; don't overwrite it with this stub.
+		if config.APIServerConfig == nil {
+			config.APIServerConfig = &APIServerConfig{
+				ClusterDNSDomain: cluster.Spec.ClusterDNSDomain,
+			}
 		}
 	}
 
@@ -490,7 +509,30 @@ func buildGVisorConfig(instanceGroup *kops.InstanceGroup) *kops.GVisorConfig {
 }
 
 // buildkubeProxy builds the kube-proxy configuration for an instance group.
+// needsKubeProxy reports whether instances of the given instance group need kube-proxy.
+//
+// Worker nodes need it for their pods. Among control-plane instances, those running a
+// kube-apiserver need it whatever else they run, including an API server that only serves the
+// kube-scheduler or kube-controller-manager beside it, because the API server calls admission
+// webhooks and aggregated APIs through their Service ClusterIPs. Dedicated etcd, kube-scheduler
+// and kube-controller-manager instances need it only when a CSI node plugin runs there, because
+// the plugin reaches the API server through the "kubernetes" Service.
+func needsKubeProxy(cluster *kops.Cluster, instanceGroup *kops.InstanceGroup) bool {
+	role := instanceGroup.Spec.Role
+	if role.HasAPIServer() || role.HasControlPlane() {
+		return true
+	}
+	if role.HasEtcd() || role.HasKubeControllerManager() || role.HasScheduler() {
+		return cluster.InstallsCSINodePluginOnEveryNode()
+	}
+	return true
+}
+
 func buildKubeProxy(cluster *kops.Cluster, instanceGroup *kops.InstanceGroup) *kops.KubeProxyConfig {
+	if !needsKubeProxy(cluster, instanceGroup) {
+		return nil
+	}
+
 	config := &kops.KubeProxyConfig{}
 	if cluster.Spec.KubeProxy != nil {
 		config = cluster.Spec.KubeProxy
