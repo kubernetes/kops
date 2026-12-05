@@ -126,9 +126,10 @@ func (b *VMScaleSetModelBuilder) buildVMScaleSetTask(
 	}
 
 	var err error
-	if t.Capacity, err = getCapacity(&ig.Spec); err != nil {
+	if t.MinCapacity, t.MaxCapacity, err = getCapacity(&ig.Spec); err != nil {
 		return nil, err
 	}
+	t.Capacity = t.MinCapacity
 
 	sp, err := getStorageProfile(&ig.Spec)
 	if err != nil {
@@ -182,7 +183,8 @@ func (b *VMScaleSetModelBuilder) buildVMScaleSetTask(
 	return t, nil
 }
 
-func getCapacity(spec *kops.InstanceGroupSpec) (*int64, error) {
+// getCapacity returns the smallest and the largest number of VMs of the instance group.
+func getCapacity(spec *kops.InstanceGroupSpec) (*int64, *int64, error) {
 	// Follow the convention that all other CSPs have.
 	minSize := int32(1)
 	maxSize := int32(1)
@@ -196,10 +198,10 @@ func getCapacity(spec *kops.InstanceGroupSpec) (*int64, error) {
 	} else if spec.Role.HasNode() {
 		maxSize = 2
 	}
-	if minSize != maxSize {
-		return nil, fmt.Errorf("instance group must have the same min and max size in Azure, but got %d and %d", minSize, maxSize)
+	if maxSize < minSize {
+		return nil, nil, fmt.Errorf("instance group must have a max size of at least the min size, but got %d and %d", maxSize, minSize)
 	}
-	return new(int64(minSize)), nil
+	return new(int64(minSize)), new(int64(maxSize)), nil
 }
 
 func getStorageProfile(spec *kops.InstanceGroupSpec) (*compute.VirtualMachineScaleSetStorageProfile, error) {

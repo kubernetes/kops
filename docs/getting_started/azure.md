@@ -7,6 +7,7 @@
 * Create, update and delete clusters
 * Create, edit and delete instance groups
 * Generate Terraform configuration with `--target=terraform` (experimental, requires `AzureTerraform` feature flag)
+* Scale node instance groups with [Cluster Autoscaler](#cluster-autoscaler)
 * ...
 
 ## Requirements
@@ -88,11 +89,26 @@ spec:
 
 The setting only applies when the VM Scale Set is created: changing `rootVolumeType` on an existing instance group makes `kops update cluster` fail and blocks rolling updates until it is reverted, so switch by creating a new instance group. The OS disk contents are lost when a VM is reimaged, resized, redeployed or healed, and stop/deallocate is not supported.
 
+## Cluster Autoscaler
+{{ kops_feature_table(kops_added_default='1.38') }}
+
+[Cluster Autoscaler](../addons.md#cluster-autoscaler) scales each node instance group between its `minSize` and `maxSize`:
+
+```yaml
+spec:
+  clusterAutoscaler:
+    enabled: true
+```
+
+`kops update cluster` keeps the current number of nodes of an instance group while it is between `minSize` and `maxSize`. With `--target=terraform`, Terraform ignores changes to the number of nodes of an instance group whose `minSize` and `maxSize` differ.
+
+When an instance group has no nodes, Cluster Autoscaler does not know its node labels and taints.
+
 ## Managed Identities
 
 kOps assigns a system-assigned managed identity to each VM Scale Set. The control-plane identity is granted the following built-in roles:
 
-* **Contributor** on the cluster resource group, used by cloud-controller-manager, the Azure Disk CSI driver, etcd-manager and kops-controller.
+* **Contributor** on the cluster resource group, used by cloud-controller-manager, the Azure Disk CSI driver, Cluster Autoscaler, etcd-manager and kops-controller.
 * **Storage Blob Data Contributor** on the state-store storage account, used to read cluster configuration and write etcd backups.
 
 Worker node identities are not granted any role.
@@ -104,7 +120,7 @@ kOps for Azure currently does not support the following features:
 * Azure AD Workload Identity
 * Azure Disk volumes
 * Azure Load Balancer
-* Autoscaling (using Cluster Autoscaler or Karpenter)
+* Autoscaling using Karpenter
 * Multi-master clusters
 * ...
 
