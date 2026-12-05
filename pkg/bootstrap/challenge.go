@@ -58,7 +58,7 @@ func BuildChallengeServerCertificate(clusterName string) (*tls.Certificate, erro
 
 	privateKey, err := pki.GeneratePrivateKey()
 	if err != nil {
-		return nil, fmt.Errorf("generating ecdsa key: %w", err)
+		return nil, fmt.Errorf("generating private key: %w", err)
 	}
 
 	keyUsage := x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment
