@@ -717,3 +717,45 @@ func TestVMScaleSetCapacityRange(t *testing.T) {
 		})
 	}
 }
+
+func TestVMScaleSetFindDiskControllerType(t *testing.T) {
+	cloud := NewMockAzureCloud("eastus")
+	storageProfile := func() *VMScaleSetStorageProfile {
+		return &VMScaleSetStorageProfile{
+			VirtualMachineScaleSetStorageProfile: &compute.VirtualMachineScaleSetStorageProfile{
+				OSDisk: &compute.VirtualMachineScaleSetOSDisk{
+					DiskSizeGB: to.Ptr[int32](64),
+				},
+			},
+		}
+	}
+	existing := newTestVMScaleSet()
+	existing.StorageProfile = storageProfile()
+	if err := existing.RenderAzure(azure.NewAzureAPITarget(cloud), nil, existing, nil); err != nil {
+		t.Fatal(err)
+	}
+	// Azure selects the disk controller type when the request does not set it.
+	cloud.VMScaleSetsClient.VMSSes["vmss"].Properties.VirtualMachineProfile.StorageProfile.DiskControllerType = to.Ptr(string(compute.DiskControllerTypesSCSI))
+
+	task := newTestVMScaleSet()
+	task.StorageProfile = storageProfile()
+	actual, err := task.Find(&fi.CloudupContext{T: fi.CloudupSubContext{Cloud: cloud}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if actual == nil {
+		t.Fatal("VM Scale Set not found")
+	}
+	changes := &VMScaleSet{}
+	fi.BuildChanges(actual, task, changes)
+	if changes.StorageProfile != nil {
+		t.Errorf("unexpected storage profile change: %s", fi.DebugAsJsonString(changes.StorageProfile))
+	}
+
+	task.StorageProfile.OSDisk.DiskSizeGB = to.Ptr[int32](128)
+	changes = &VMScaleSet{}
+	fi.BuildChanges(actual, task, changes)
+	if changes.StorageProfile == nil {
+		t.Errorf("expected a storage profile change for a different OS disk size")
+	}
+}

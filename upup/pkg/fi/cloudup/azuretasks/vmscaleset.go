@@ -223,6 +223,14 @@ func (s *VMScaleSet) Find(c *fi.CloudupContext) (*VMScaleSet, error) {
 		}
 	}
 
+	// kOps leaves the disk controller type to Azure, which selects it from the VM size
+	// and the image, so it is not part of the comparison with the desired state.
+	storageProfile := profile.StorageProfile
+	if storageProfile != nil {
+		storageProfile = new(*storageProfile)
+		storageProfile.DiskControllerType = nil
+	}
+
 	vmss := &VMScaleSet{
 		Name:      s.Name,
 		Lifecycle: s.Lifecycle,
@@ -236,7 +244,7 @@ func (s *VMScaleSet) Find(c *fi.CloudupContext) (*VMScaleSet, error) {
 			ID: ipConfig.Properties.Subnet.ID,
 		},
 		StorageProfile: &VMScaleSetStorageProfile{
-			VirtualMachineScaleSetStorageProfile: profile.StorageProfile,
+			VirtualMachineScaleSetStorageProfile: storageProfile,
 		},
 		RequirePublicIP:    to.Ptr(ipConfig.Properties.PublicIPAddressConfiguration != nil),
 		ComputerNamePrefix: osProfile.ComputerNamePrefix,
