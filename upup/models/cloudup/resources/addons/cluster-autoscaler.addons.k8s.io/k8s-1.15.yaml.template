@@ -365,6 +365,9 @@ spec:
             - --balance-similar-node-groups={{ .BalanceSimilarNodeGroups }}
             - --emit-per-nodegroup-metrics={{ .EmitPerNodegroupMetrics }}
             - --cloud-provider={{ GetCloudProvider }}
+            {{ if (eq GetCloudProvider "azure") }}
+            - --cloud-config=/etc/kubernetes/azure/cloud-config
+            {{ end }}
             {{ if (eq GetCloudProvider "aws") }}
             - --aws-use-static-instance-list={{ .AWSUseStaticInstanceList }}
             {{ end }}
@@ -414,6 +417,11 @@ spec:
             - name: hcloud-cluster-config
               mountPath: /etc/cluster-autoscaler
               readOnly: true
+          {{ else if (eq GetCloudProvider "azure") }}
+          volumeMounts:
+            - name: azure-cloud-config
+              mountPath: /etc/kubernetes/azure
+              readOnly: true
           {{ end }}
           livenessProbe:
             failureThreshold: 3
@@ -459,5 +467,10 @@ spec:
       - name: hcloud-cluster-config
         configMap:
           name: cluster-autoscaler-hcloud-config
+      {{ else if (eq GetCloudProvider "azure") }}
+      volumes:
+      - name: azure-cloud-config
+        secret:
+          secretName: azure-cloud-provider
       {{ end }}
 {{ end }}

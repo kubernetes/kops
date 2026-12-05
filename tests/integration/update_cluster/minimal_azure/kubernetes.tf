@@ -230,8 +230,11 @@ resource "azurerm_linux_virtual_machine_scale_set" "nodes-minimal-azure-example-
     type = "SystemAssigned"
   }
   instances = 1
-  location  = "eastus"
-  name      = "nodes"
+  lifecycle {
+    ignore_changes = [instances]
+  }
+  location = "eastus"
+  name     = "nodes"
   network_interface {
     ip_configuration {
       application_security_group_ids = [azurerm_application_security_group.nodes-minimal-azure-example-com.id]
@@ -640,6 +643,14 @@ resource "azurerm_storage_blob" "minimal-azure-example-com-addons-bootstrap" {
   name                 = "tests/minimal-azure.example.com/addons/bootstrap-channel.yaml"
   provider             = azurerm.files
   source               = "${path.module}/data/azurerm_storage_blob_minimal-azure.example.com-addons-bootstrap_source"
+  storage_container_id = "/subscriptions/sub-321/resourceGroups/resource-group-name/providers/Microsoft.Storage/storageAccounts/teststorage/blobServices/default/containers/testcontainer"
+  type                 = "Block"
+}
+
+resource "azurerm_storage_blob" "minimal-azure-example-com-addons-cluster-autoscaler-addons-k8s-io-k8s-1-15" {
+  name                 = "tests/minimal-azure.example.com/addons/cluster-autoscaler.addons.k8s.io/k8s-1.15.yaml"
+  provider             = azurerm.files
+  source               = "${path.module}/data/azurerm_storage_blob_minimal-azure.example.com-addons-cluster-autoscaler.addons.k8s.io-k8s-1.15_source"
   storage_container_id = "/subscriptions/sub-321/resourceGroups/resource-group-name/providers/Microsoft.Storage/storageAccounts/teststorage/blobServices/default/containers/testcontainer"
   type                 = "Block"
 }
