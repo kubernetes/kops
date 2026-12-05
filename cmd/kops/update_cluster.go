@@ -32,7 +32,7 @@ import (
 	"k8s.io/klog/v2"
 	"k8s.io/kops/cmd/kops/util"
 	"k8s.io/kops/pkg/apis/kops"
-	apisutil "k8s.io/kops/pkg/apis/kops/util"
+	kopsmodel "k8s.io/kops/pkg/apis/kops/model"
 	"k8s.io/kops/pkg/assets"
 	"k8s.io/kops/pkg/commands/commandutils"
 	"k8s.io/kops/pkg/kubeconfig"
@@ -658,7 +658,7 @@ func checkControlPlaneRunningVersion(ctx context.Context, f *util.Factory, clust
 		return version, fmt.Errorf("cannot build kubernetes api client for %q: %v", clusterName, err)
 	}
 
-	parsedVersion, err := apisutil.ParseKubernetesVersion(version)
+	parsedVersion, err := kopsmodel.ParseKubernetesVersion(version)
 	if err != nil {
 		return version, fmt.Errorf("cannot parse kubernetes version %q: %v", clusterName, err)
 	}
@@ -669,9 +669,9 @@ func checkControlPlaneRunningVersion(ctx context.Context, f *util.Factory, clust
 		return version, fmt.Errorf("cannot list nodes in cluster %q: %v", clusterName, err)
 	}
 	for _, node := range nodeList.Items {
-		if apisutil.IsKubernetesGTE(node.Status.NodeInfo.KubeletVersion, *parsedVersion) {
+		if parsedVersion.IsGTE(node.Status.NodeInfo.KubeletVersion) {
 			version = node.Status.NodeInfo.KubeletVersion
-			parsedVersion, _ = apisutil.ParseKubernetesVersion(version)
+			parsedVersion, _ = kopsmodel.ParseKubernetesVersion(version)
 		}
 
 	}
