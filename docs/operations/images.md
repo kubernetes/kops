@@ -18,6 +18,12 @@ image: ubuntu/ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-20260714
 image: ssm:/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
 ```
 
+## GCE bootstrap metadata (`useStartupScript`)
+
+On GCE, kOps defaults to passing the node bootstrap script via the `startup-script` metadata key (supported across all official and custom GCE Linux images running Google Guest Agent). When an instance group configures `additionalUserData`, kOps automatically switches to the `user-data` metadata key instead, because `additionalUserData` requires `cloud-init` (pre-installed on `ubuntu-os-cloud` and `cos-cloud` images) to parse MIME multipart scripts.
+
+You can override this behavior cluster-wide with `spec.cloudProvider.gce.useStartupScript` (or `spec.cloudConfig.gceUseStartupScript` in `v1alpha2`) set explicitly to `true` or `false`. Setting `useStartupScript: true` is incompatible with `additionalUserData`.
+
 ## Security Updates
 
 Automated security updates are handled by kOps for Debian, Flatcar and Ubuntu distros. This can be disabled by editing the cluster configuration:
