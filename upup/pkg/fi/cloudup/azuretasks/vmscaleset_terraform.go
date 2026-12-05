@@ -95,6 +95,7 @@ type terraformAzureVMScaleSet struct {
 	Identity                      *terraformAzureVMScaleSetIdentity           `cty:"identity"`
 	UserData                      *terraformWriter.Literal                    `cty:"user_data"`
 	Tags                          map[string]string                           `cty:"tags"`
+	Lifecycle                     *terraform.Lifecycle                        `cty:"lifecycle"`
 }
 
 func (*VMScaleSet) RenderTerraform(t *terraform.TerraformTarget, a, e, changes *VMScaleSet) error {
@@ -140,6 +141,13 @@ func (*VMScaleSet) RenderTerraform(t *terraform.TerraformTarget, a, e, changes *
 			Type: new("SystemAssigned"),
 		},
 		Tags: stringMap(e.Tags),
+	}
+
+	// Terraform leaves the size of an instance group with a size range to cluster-autoscaler.
+	if fi.ValueOf(e.MinCapacity) != fi.ValueOf(e.MaxCapacity) {
+		tf.Lifecycle = &terraform.Lifecycle{
+			IgnoreChanges: []*terraformWriter.Literal{{String: "instances"}},
+		}
 	}
 
 	if settings := storageProfile.OSDisk.DiffDiskSettings; settings != nil {

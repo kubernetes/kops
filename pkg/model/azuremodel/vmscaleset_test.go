@@ -111,9 +111,10 @@ func TestVMScaleSetModelBuilder_Build(t *testing.T) {
 
 func TestGetCapacity(t *testing.T) {
 	testCases := []struct {
-		spec     kops.InstanceGroupSpec
-		success  bool
-		capacity int64
+		spec        kops.InstanceGroupSpec
+		success     bool
+		minCapacity int64
+		maxCapacity int64
 	}{
 		{
 			spec: kops.InstanceGroupSpec{
@@ -121,28 +122,41 @@ func TestGetCapacity(t *testing.T) {
 				MinSize: new(int32(3)),
 				MaxSize: new(int32(3)),
 			},
-			success:  true,
-			capacity: 3,
+			success:     true,
+			minCapacity: 3,
+			maxCapacity: 3,
 		},
 		{
 			spec: kops.InstanceGroupSpec{
 				Role: kops.InstanceGroupRoleControlPlane,
 			},
-			success:  true,
-			capacity: 1,
+			success:     true,
+			minCapacity: 1,
+			maxCapacity: 1,
 		},
 		{
 			spec: kops.InstanceGroupSpec{
 				Role: kops.InstanceGroupRoleNode,
 			},
-			success:  true,
-			capacity: 2,
+			success:     true,
+			minCapacity: 2,
+			maxCapacity: 2,
 		},
 		{
 			spec: kops.InstanceGroupSpec{
-				Role:    kops.InstanceGroupRoleControlPlane,
+				Role:    kops.InstanceGroupRoleNode,
 				MinSize: new(int32(1)),
-				MaxSize: new(int32(2)),
+				MaxSize: new(int32(5)),
+			},
+			success:     true,
+			minCapacity: 1,
+			maxCapacity: 5,
+		},
+		{
+			spec: kops.InstanceGroupSpec{
+				Role:    kops.InstanceGroupRoleNode,
+				MinSize: new(int32(2)),
+				MaxSize: new(int32(1)),
 			},
 			success: false,
 		},
@@ -150,7 +164,7 @@ func TestGetCapacity(t *testing.T) {
 
 	for i, tc := range testCases {
 		t.Run(fmt.Sprintf("test case %d", i), func(t *testing.T) {
-			c, err := getCapacity(&tc.spec)
+			minCapacity, maxCapacity, err := getCapacity(&tc.spec)
 			if !tc.success {
 				if err == nil {
 					t.Fatalf("unexpected success")
@@ -160,8 +174,8 @@ func TestGetCapacity(t *testing.T) {
 			if err != nil {
 				t.Fatalf("unexpected error: %s", err)
 			}
-			if *c != tc.capacity {
-				t.Fatalf("expected %d, but got %d", *c, tc.capacity)
+			if *minCapacity != tc.minCapacity || *maxCapacity != tc.maxCapacity {
+				t.Fatalf("expected %d to %d, but got %d to %d", tc.minCapacity, tc.maxCapacity, *minCapacity, *maxCapacity)
 			}
 		})
 	}

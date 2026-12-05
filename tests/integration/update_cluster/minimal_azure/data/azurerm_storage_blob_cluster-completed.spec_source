@@ -26,6 +26,23 @@ spec:
       leaderElect: true
     logLevel: 2
   cloudProvider: azure
+  clusterAutoscaler:
+    awsUseStaticInstanceList: false
+    balanceSimilarNodeGroups: false
+    emitPerNodegroupMetrics: false
+    enabled: true
+    expander: random
+    ignoreDaemonSetsUtilization: false
+    image: registry.k8s.io/autoscaling/cluster-autoscaler:v1.37.0
+    maxNodeProvisionTime: 15m0s
+    newPodScaleUpDelay: 0s
+    scaleDownDelayAfterAdd: 10m0s
+    scaleDownUnneededTime: 10m0s
+    scaleDownUnreadyTime: 20m0s
+    scaleDownUtilizationThreshold: "0.5"
+    skipNodesWithCustomControllerPods: true
+    skipNodesWithLocalStorage: true
+    skipNodesWithSystemPods: true
   clusterDNSDomain: cluster.local
   configBase: memfs://tests/minimal-azure.example.com
   containerd:

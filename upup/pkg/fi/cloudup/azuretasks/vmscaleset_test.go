@@ -673,3 +673,47 @@ func (c *vmScaleSetLookupClient) Get(ctx context.Context, resourceGroupName, nam
 	}
 	return c.MockVMScaleSetsClient.Get(ctx, resourceGroupName, name)
 }
+
+func TestVMScaleSetCapacityRange(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		existing    int64
+		minCapacity int64
+		maxCapacity int64
+		want        int64
+	}{
+		{name: "within the range", existing: 3, minCapacity: 1, maxCapacity: 5, want: 3},
+		{name: "above the range", existing: 7, minCapacity: 1, maxCapacity: 5, want: 5},
+		{name: "below the range", existing: 1, minCapacity: 2, maxCapacity: 5, want: 2},
+		{name: "fixed size", existing: 3, minCapacity: 4, maxCapacity: 4, want: 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cloud := NewMockAzureCloud("eastus")
+			target := azure.NewAzureAPITarget(cloud)
+			existing := newTestVMScaleSet()
+			existing.Capacity = new(tc.existing)
+			if err := existing.RenderAzure(target, nil, existing, nil); err != nil {
+				t.Fatal(err)
+			}
+
+			task := newTestVMScaleSet()
+			task.Capacity = new(tc.minCapacity)
+			task.MinCapacity = new(tc.minCapacity)
+			task.MaxCapacity = new(tc.maxCapacity)
+			// A different SKU makes the task update the VM Scale Set in every case.
+			task.SKUName = new("other-sku")
+			ctx := &fi.CloudupContext{T: fi.CloudupSubContext{Cloud: cloud}, Target: target}
+			if err := task.Run(ctx); err != nil {
+				t.Fatal(err)
+			}
+
+			updated := cloud.VMScaleSetsClient.VMSSes["vmss"]
+			if got := fi.ValueOf(updated.SKU.Name); got != "other-sku" {
+				t.Fatalf("SKU name = %q, want the VM Scale Set to be updated", got)
+			}
+			if got := fi.ValueOf(updated.SKU.Capacity); got != tc.want {
+				t.Errorf("capacity = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}

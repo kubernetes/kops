@@ -51,7 +51,14 @@ type VMScaleSet struct {
 	// SKUName specifies the SKU of the VM Scale Set
 	SKUName *string
 	// Capacity specifies the number of virtual machines the VM Scale Set.
+	// For an existing VM Scale Set, Find sets it to the current number of virtual
+	// machines, limited to the range from MinCapacity to MaxCapacity. This keeps
+	// the size that cluster-autoscaler chose.
 	Capacity *int64
+	// MinCapacity is the smallest number of virtual machines of the instance group.
+	MinCapacity *int64
+	// MaxCapacity is the largest number of virtual machines of the instance group.
+	MaxCapacity *int64
 	// ComputerNamePrefix is the prefix of each VM name of the form <prefix><base-36-instance-id>.
 	// See https://docs.microsoft.com/en-us/azure/virtual-machine-scale-sets/virtual-machine-scale-sets-instance-ids.
 	ComputerNamePrefix *string
@@ -127,6 +134,9 @@ func (s *VMScaleSet) Find(c *fi.CloudupContext) (*VMScaleSet, error) {
 		return nil, nil
 	}
 	s.actualName = fi.ValueOf(found.Name)
+	if found.SKU != nil && found.SKU.Capacity != nil && s.MinCapacity != nil && s.MaxCapacity != nil {
+		s.Capacity = to.Ptr(min(max(*found.SKU.Capacity, *s.MinCapacity), *s.MaxCapacity))
+	}
 
 	if found.ID == nil {
 		return nil, fmt.Errorf("found VMSS without ID")
@@ -234,6 +244,8 @@ func (s *VMScaleSet) Find(c *fi.CloudupContext) (*VMScaleSet, error) {
 		SSHPublicKey:       sshKeys[0].KeyData,
 		UserData:           fi.NewBytesResource(userData),
 		Tags:               found.Tags,
+		MinCapacity:        s.MinCapacity,
+		MaxCapacity:        s.MaxCapacity,
 	}
 	if found.SKU != nil {
 		vmss.SKUName = found.SKU.Name

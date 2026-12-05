@@ -80,6 +80,12 @@ spec:
         labelSelector: addon.kops.k8s.io/name=dns-controller.addons.k8s.io,app.kubernetes.io/managed-by=kops
     selector:
       k8s-addon: dns-controller.addons.k8s.io
+  - id: k8s-1.15
+    manifest: cluster-autoscaler.addons.k8s.io/k8s-1.15.yaml
+    manifestHash: ef81c9e50e8e9273f5094060db79672d26c4090dac6bdc1970986fa2f5d7e48e
+    name: cluster-autoscaler.addons.k8s.io
+    selector:
+      k8s-addon: cluster-autoscaler.addons.k8s.io
   - id: k8s-1.31
     manifest: storage-azure.addons.k8s.io/k8s-1.31.yaml
     manifestHash: 4d21016eb0e4e957280c1ece90eacdc127c40a11c9e8686d7075df47949e4ada
