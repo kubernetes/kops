@@ -728,6 +728,7 @@ resource "google_compute_region_health_check" "api-minimal-gce-ilb-cilium-etcd-e
 resource "google_compute_router" "nat-minimal-gce-ilb-cilium-etcd-example-com" {
   name    = "nat-minimal-gce-ilb-cilium-etcd-example-com"
   network = google_compute_network.minimal-gce-ilb-cilium-etcd-example-com.name
+  region  = "us-test1"
 }
 
 resource "google_compute_router_nat" "nat-minimal-gce-ilb-cilium-etcd-example-com" {

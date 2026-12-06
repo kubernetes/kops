@@ -772,6 +772,7 @@ resource "google_compute_region_health_check" "kops-controller-minimal-gce-plb-a
 resource "google_compute_router" "nat-minimal-gce-plb-apiserver-example-com" {
   name    = "nat-minimal-gce-plb-apiserver-example-com"
   network = google_compute_network.minimal-gce-plb-apiserver-example-com.name
+  region  = "us-test1"
 }
 
 resource "google_compute_router_nat" "nat-minimal-gce-plb-apiserver-example-com" {

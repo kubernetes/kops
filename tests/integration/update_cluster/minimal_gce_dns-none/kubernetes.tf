@@ -684,6 +684,7 @@ resource "google_compute_region_health_check" "api-minimal-gce-example-com" {
 resource "google_compute_router" "nat-minimal-gce-example-com" {
   name    = "nat-minimal-gce-example-com"
   network = google_compute_network.minimal-gce-example-com.name
+  region  = "us-test1"
 }
 
 resource "google_compute_router_nat" "nat-minimal-gce-example-com" {
