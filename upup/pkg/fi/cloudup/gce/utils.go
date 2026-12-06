@@ -23,6 +23,7 @@ import (
 
 	"google.golang.org/api/googleapi"
 	"k8s.io/klog/v2"
+	"k8s.io/kops/pkg/apis/kops"
 	"k8s.io/kops/pkg/truncate"
 	"k8s.io/kops/upup/pkg/fi"
 	"k8s.io/kops/upup/pkg/fi/cloudup/gce/gcenames"
@@ -146,6 +147,24 @@ func SSHUsernameForImage(image string) string {
 		return "ubuntu"
 	}
 	return fi.SecretNameSSHPrimary
+}
+
+// UseStartupScript reports whether a GCE instance template should pass the nodeup bootstrap
+// script via the "startup-script" metadata key instead of "user-data".
+//
+// GCE guarantees "startup-script" (via Google Guest Agent) across all official Linux images,
+// whereas "user-data" (cloud-init) is only pre-installed on some distros (such as Ubuntu and
+// COS). However, additionalUserData wraps scripts in a cloud-init MIME multipart document that
+// only works with "user-data". When gce.UseStartupScript is non-nil, the explicit setting
+// always wins; otherwise kOps defaults to "startup-script" unless additionalUserData is set.
+func UseStartupScript(gce *kops.GCESpec, ig *kops.InstanceGroup) bool {
+	if gce != nil && gce.UseStartupScript != nil {
+		return *gce.UseStartupScript
+	}
+	if ig != nil && len(ig.Spec.AdditionalUserData) > 0 {
+		return false
+	}
+	return true
 }
 
 // ZoneToRegion maps a GCE zone name to a GCE region name, returning an error if it cannot be mapped
