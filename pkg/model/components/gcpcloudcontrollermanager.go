@@ -53,10 +53,11 @@ func (b *GCPCloudControllerManagerOptionsBuilder) BuildOptions(cluster *kops.Clu
 		ccmConfig.ClusterCIDR = clusterSpec.Networking.PodCIDR
 	}
 
-	if gcenames.UsesIPAliases(cluster) {
-		// We don't need to configure routes if we are using ipalias; these are "real" IPs
-		ccmConfig.ConfigureCloudRoutes = new(false)
-	}
+	// Cloud routes are only needed when pod traffic crosses the VPC unencapsulated:
+	// kubenet, and Cilium in native routing mode.
+	networking := &clusterSpec.Networking
+	usesCiliumNativeRouting := networking.Cilium != nil && networking.Cilium.Tunnel == "disabled"
+	ccmConfig.ConfigureCloudRoutes = new(networking.Kubenet != nil || usesCiliumNativeRouting)
 
 	if ccmConfig.Controllers == nil {
 		changes := []string{"*"}
