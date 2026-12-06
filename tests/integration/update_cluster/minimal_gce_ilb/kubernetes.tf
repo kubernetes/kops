@@ -645,6 +645,7 @@ resource "google_compute_region_health_check" "api-minimal-gce-ilb-example-com" 
 resource "google_compute_router" "nat-minimal-gce-ilb-example-com" {
   name    = "nat-minimal-gce-ilb-example-com"
   network = google_compute_network.minimal-gce-ilb-example-com.name
+  region  = "us-test1"
 }
 
 resource "google_compute_router_nat" "nat-minimal-gce-ilb-example-com" {

@@ -594,6 +594,7 @@ resource "google_compute_network" "minimal-gce-private-example-com" {
 resource "google_compute_router" "nat-minimal-gce-private-example-com" {
   name    = "nat-minimal-gce-private-example-com"
   network = google_compute_network.minimal-gce-private-example-com.name
+  region  = "us-test1"
 }
 
 resource "google_compute_router_nat" "nat-minimal-gce-private-example-com" {

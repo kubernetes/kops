@@ -594,6 +594,7 @@ resource "google_compute_network" "minimal-gce-ipv6-example-com" {
 resource "google_compute_router" "nat-minimal-gce-ipv6-example-com" {
   name    = "nat-minimal-gce-ipv6-example-com"
   network = google_compute_network.minimal-gce-ipv6-example-com.name
+  region  = "us-test1"
 }
 
 resource "google_compute_router_nat" "nat-minimal-gce-ipv6-example-com" {

@@ -207,7 +207,8 @@ type terraformRouter struct {
 // RenderTerraform renders the Terraform config.
 func (*Router) RenderTerraform(t *terraform.TerraformTarget, a, e, changes *Router) error {
 	tr := &terraformRouter{
-		Name: e.Name,
+		Name:   e.Name,
+		Region: e.Region,
 	}
 	if e.Network != nil {
 		tr.Network = e.Network.TerraformLink()

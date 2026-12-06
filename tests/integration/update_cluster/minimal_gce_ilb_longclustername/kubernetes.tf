@@ -645,6 +645,7 @@ resource "google_compute_region_health_check" "api-minimal-gce-with-a-very-very-
 resource "google_compute_router" "nat-minimal-gce-with-a-very-very-very-very-very-long-nam-96dqvi" {
   name    = "nat-minimal-gce-with-a-very-very-very-very-very-long-nam-96dqvi"
   network = google_compute_network.minimal-gce-with-a-very-very-very-very-very-long-name-ex-96dqvi.name
+  region  = "us-test1"
 }
 
 resource "google_compute_router_nat" "nat-minimal-gce-with-a-very-very-very-very-very-long-nam-96dqvi" {
