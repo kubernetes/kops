@@ -805,8 +805,24 @@ func setupZones(opt *NewClusterOptions, cluster *api.Cluster, allZones sets.Stri
 
 	switch cluster.GetCloudProvider() {
 	case api.CloudProviderGCE:
-		// On GCE, subnets are regional - we create one per region, not per zone
+		// Order control-plane zones first so the control-plane region becomes Subnets[0].
+		// BuildCloud derives GCE's primary region from the first subnet, which anchors
+		// regional control-plane load balancers and TPM verification.
+		orderedZones := make([]string, 0, allZones.Len())
+		cpZones := sets.NewString(opt.ControlPlaneZones...)
 		for _, zoneName := range allZones.List() {
+			if cpZones.Has(zoneName) {
+				orderedZones = append(orderedZones, zoneName)
+			}
+		}
+		for _, zoneName := range allZones.List() {
+			if !cpZones.Has(zoneName) {
+				orderedZones = append(orderedZones, zoneName)
+			}
+		}
+
+		// On GCE, subnets are regional - we create one per region, not per zone
+		for _, zoneName := range orderedZones {
 			region, err := gce.ZoneToRegion(zoneName)
 			if err != nil {
 				return nil, err
