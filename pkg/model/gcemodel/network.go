@@ -18,6 +18,8 @@ package gcemodel
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 
 	"k8s.io/kops/pkg/apis/kops"
 	"k8s.io/kops/upup/pkg/fi"
@@ -112,7 +114,7 @@ func (b *NetworkModelBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 		// This can be over-ridden by specifying "external", in which case we will not create a NAT gateway.
 		// If we are reusing an existing subnet, we assume that the NAT gateway is already configured.
 
-		var subnetworks []*gcetasks.Subnet
+		subnetworksByRegion := make(map[string][]*gcetasks.Subnet)
 
 		for i := range b.Cluster.Spec.Networking.Subnets {
 			subnet := &b.Cluster.Spec.Networking.Subnets[i]
@@ -133,29 +135,39 @@ func (b *NetworkModelBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 
 			case kops.EgressNatGateway, "":
 				// OK, should create
-				subnetworks = append(subnetworks, b.LinkToSubnet(subnet))
+				region := subnet.Region
+				if region == "" {
+					region = b.Region
+				}
+				subnetworksByRegion[region] = append(subnetworksByRegion[region], b.LinkToSubnet(subnet))
 
 			default:
 				return fmt.Errorf("egress mode %q is not supported", subnet.Egress)
 			}
 		}
 
-		if len(subnetworks) != 0 {
-
+		if len(subnetworksByRegion) != 0 {
 			network, err := b.LinkToNetwork()
 			if err != nil {
 				return nil
 			}
-			r := &gcetasks.Router{
-				Name:                          new(b.NameForRouter("nat")),
-				Lifecycle:                     b.Lifecycle,
-				Network:                       network,
-				Region:                        new(b.Region),
-				NATIPAllocationOption:         new(gcetasks.NATIPAllocationOptionAutoOnly),
-				SourceSubnetworkIPRangesToNAT: new(gcetasks.SourceSubnetworkIPRangesSpecificSubnets),
-				Subnetworks:                   subnetworks,
+			regions := slices.Sorted(maps.Keys(subnetworksByRegion))
+			for _, region := range regions {
+				routerName := b.NameForRouter("nat")
+				if region != b.Region {
+					routerName = b.NameForRouter("nat-" + region)
+				}
+				r := &gcetasks.Router{
+					Name:                          new(routerName),
+					Lifecycle:                     b.Lifecycle,
+					Network:                       network,
+					Region:                        new(region),
+					NATIPAllocationOption:         new(gcetasks.NATIPAllocationOptionAutoOnly),
+					SourceSubnetworkIPRangesToNAT: new(gcetasks.SourceSubnetworkIPRangesSpecificSubnets),
+					Subnetworks:                   subnetworksByRegion[region],
+				}
+				c.AddTask(r)
 			}
-			c.AddTask(r)
 		}
 	}
 
