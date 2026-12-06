@@ -138,33 +138,7 @@ func (b *AutoscalingGroupModelBuilder) buildInstanceTemplate(c *fi.CloudupModelB
 		}
 
 		if ig.Spec.Role.HasNode() {
-			autoscalerEnvVars := "os_distribution=ubuntu;arch=amd64;os=linux"
-			if strings.HasPrefix(ig.Spec.Image, "cos-cloud/") {
-				autoscalerEnvVars = "os_distribution=cos;arch=amd64;os=linux"
-			}
-
-			if len(ig.Spec.NodeLabels) > 0 {
-				var nodeLabels string
-				sortedLabelKeys := make([]string, len(ig.Spec.NodeLabels))
-				i := 0
-				for k := range ig.Spec.NodeLabels {
-					sortedLabelKeys[i] = k
-					i++
-				}
-				slices.SortStableFunc(sortedLabelKeys, strings.Compare)
-				for _, k := range sortedLabelKeys {
-					nodeLabels += k + "=" + ig.Spec.NodeLabels[k] + ","
-				}
-				nodeLabels, _ = strings.CutSuffix(nodeLabels, ",")
-
-				autoscalerEnvVars += ";node_labels=" + nodeLabels
-			}
-
-			if len(ig.Spec.Taints) > 0 {
-				autoscalerEnvVars += ";node_taints=" + strings.Join(ig.Spec.Taints, ",")
-			}
-
-			t.Metadata["kube-env"] = fi.NewStringResource("AUTOSCALER_ENV_VARS: " + autoscalerEnvVars)
+			t.Metadata["kube-env"] = fi.NewStringResource("AUTOSCALER_ENV_VARS: " + buildAutoscalerEnvVars(ig))
 		}
 
 		stackType := "IPV4_ONLY"
@@ -270,6 +244,37 @@ func (b *AutoscalingGroupModelBuilder) buildInstanceTemplate(c *fi.CloudupModelB
 
 		return t, nil
 	}
+}
+
+func buildAutoscalerEnvVars(ig *kops.InstanceGroup) string {
+	arch := gce.MachineTypeArchitecture(ig.Spec.MachineType)
+	autoscalerEnvVars := fmt.Sprintf("os_distribution=ubuntu;arch=%s;os=linux", arch)
+	if strings.HasPrefix(ig.Spec.Image, "cos-cloud/") {
+		autoscalerEnvVars = fmt.Sprintf("os_distribution=cos;arch=%s;os=linux", arch)
+	}
+
+	if len(ig.Spec.NodeLabels) > 0 {
+		var nodeLabels string
+		sortedLabelKeys := make([]string, len(ig.Spec.NodeLabels))
+		i := 0
+		for k := range ig.Spec.NodeLabels {
+			sortedLabelKeys[i] = k
+			i++
+		}
+		slices.SortStableFunc(sortedLabelKeys, strings.Compare)
+		for _, k := range sortedLabelKeys {
+			nodeLabels += k + "=" + ig.Spec.NodeLabels[k] + ","
+		}
+		nodeLabels, _ = strings.CutSuffix(nodeLabels, ",")
+
+		autoscalerEnvVars += ";node_labels=" + nodeLabels
+	}
+
+	if len(ig.Spec.Taints) > 0 {
+		autoscalerEnvVars += ";node_taints=" + strings.Join(ig.Spec.Taints, ",")
+	}
+
+	return autoscalerEnvVars
 }
 
 func (b *AutoscalingGroupModelBuilder) splitToZones(ig *kops.InstanceGroup) (map[string]int, error) {
