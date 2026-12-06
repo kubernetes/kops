@@ -17,6 +17,7 @@ limitations under the License.
 package gcemodel
 
 import (
+	"cmp"
 	"reflect"
 	"testing"
 
@@ -120,6 +121,63 @@ func TestSplitToZones(t *testing.T) {
 			if !reflect.DeepEqual(actual, g.expected) {
 				t.Errorf("unexpected result. expected=%v, actual=%v", g.expected, actual)
 			}
+		})
+	}
+}
+
+func TestBuildAutoscalerEnvVars(t *testing.T) {
+	tests := []struct {
+		machineType string
+		image       string
+		labels      map[string]string
+		taints      []string
+		want        string
+	}{
+		{
+			machineType: "",
+			want:        "os_distribution=ubuntu;arch=amd64;os=linux",
+		},
+		{
+			machineType: "c4-standard-288-metal",
+			want:        "os_distribution=ubuntu;arch=amd64;os=linux",
+		},
+		{
+			machineType: "c4d-standard-16",
+			want:        "os_distribution=ubuntu;arch=amd64;os=linux",
+		},
+		{
+			machineType: "c4a-highmem-96-metal",
+			want:        "os_distribution=ubuntu;arch=arm64;os=linux",
+		},
+		{
+			machineType: "n4a-standard-8",
+			image:       "cos-cloud/cos-arm64-stable",
+			labels:      map[string]string{"b": "2", "a": "1"},
+			taints:      []string{"dedicated=arm64:NoSchedule"},
+			want:        "os_distribution=cos;arch=arm64;os=linux;node_labels=a=1,b=2;node_taints=dedicated=arm64:NoSchedule",
+		},
+		{
+			machineType: "t2a-standard-4",
+			want:        "os_distribution=ubuntu;arch=arm64;os=linux",
+		},
+		{
+			machineType: "a4x-highgpu-4g",
+			want:        "os_distribution=ubuntu;arch=arm64;os=linux",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(cmp.Or(tc.machineType, "empty"), func(t *testing.T) {
+			ig := &kops.InstanceGroup{
+				Spec: kops.InstanceGroupSpec{
+					MachineType: tc.machineType,
+					Image:       tc.image,
+					NodeLabels:  tc.labels,
+					Taints:      tc.taints,
+				},
+			}
+			got := buildAutoscalerEnvVars(ig)
+			assert.Equal(t, tc.want, got)
 		})
 	}
 }
