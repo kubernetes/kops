@@ -60,11 +60,15 @@ func (b *NetworkModelBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 		if err != nil {
 			return nil
 		}
+		region := subnet.Region
+		if region == "" {
+			region = b.Region
+		}
 		t := &gcetasks.Subnet{
 			Name:              b.LinkToSubnet(subnet).Name,
 			Network:           network,
 			Lifecycle:         b.Lifecycle,
-			Region:            s(b.Region),
+			Region:            s(region),
 			Shared:            new(sharedSubnet),
 			SecondaryIpRanges: make(map[string]string),
 		}
