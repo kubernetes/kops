@@ -347,6 +347,7 @@ func CrossValidateInstanceGroup(g *kops.InstanceGroup, cluster *kops.Cluster, cl
 		if len(g.Spec.AdditionalUserData) > 0 && gce.UseStartupScript(cluster.Spec.CloudProvider.GCE, g) {
 			allErrs = append(allErrs, field.Forbidden(field.NewPath("spec", "additionalUserData"), "additionalUserData requires cloud-init (user-data) and cannot be used when GCE useStartupScript is set to true"))
 		}
+		allErrs = append(allErrs, gceCrossValidateInstanceGroup(g, cluster)...)
 	}
 
 	if cluster.GetCloudProvider() == kops.CloudProviderAzure && g.Spec.RootVolume != nil && g.Spec.RootVolume.Type != nil {

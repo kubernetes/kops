@@ -332,6 +332,7 @@ type cloudProviderConstraints struct {
 	requiresNonMasqueradeCIDR     bool
 	requiresSubnetCIDR            bool
 	requiresSubnetRegion          bool
+	allowsMultiRegion             bool
 }
 
 func validateCloudProvider(c *kops.Cluster, provider *kops.CloudProviderSpec, fieldSpec *field.Path) (allErrs field.ErrorList, constraints *cloudProviderConstraints) {
@@ -375,6 +376,7 @@ func validateCloudProvider(c *kops.Cluster, provider *kops.CloudProviderSpec, fi
 		constraints.requiresNetworkCIDR = false
 		constraints.requiresSubnetCIDR = false
 		constraints.requiresSubnetRegion = true
+		constraints.allowsMultiRegion = true
 		constraints.prohibitsNetworkCIDR = true
 		constraints.requiresNonMasqueradeCIDR = false
 	}
@@ -666,7 +668,7 @@ func validateSubnets(cluster *kops.Cluster, subnets []kops.ClusterSubnetSpec, fi
 		for i, subnet := range subnets {
 			if subnet.Region == "" {
 				allErrs = append(allErrs, field.Required(fieldPath.Index(i).Child("region"), "region must be specified"))
-			} else {
+			} else if !providerConstraints.allowsMultiRegion {
 				if region == "" {
 					region = subnet.Region
 				} else if region != subnet.Region {
