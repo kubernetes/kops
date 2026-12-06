@@ -825,6 +825,47 @@ func Test_Validate_Addons(t *testing.T) {
 	}
 }
 
+func Test_Validate_Karpenter_CloudProvider(t *testing.T) {
+	grid := []struct {
+		CloudProvider  kops.CloudProviderSpec
+		ExpectedErrors []string
+	}{
+		{
+			CloudProvider: kops.CloudProviderSpec{AWS: &kops.AWSSpec{}},
+		},
+		{
+			CloudProvider:  kops.CloudProviderSpec{Hetzner: &kops.HetznerSpec{}},
+			ExpectedErrors: []string{"Forbidden::spec.karpenter.enabled"},
+		},
+	}
+	for _, g := range grid {
+		clusterSpec := &kops.ClusterSpec{
+			KubernetesVersion: "1.35.0",
+			CloudProvider:     g.CloudProvider,
+			Karpenter:         &kops.KarpenterConfig{Enabled: true},
+			Networking: kops.NetworkingSpec{
+				NetworkCIDR:           "10.10.0.0/16",
+				NonMasqueradeCIDR:     "100.64.0.0/10",
+				PodCIDR:               "100.96.0.0/11",
+				ServiceClusterIPRange: "100.64.0.0/13",
+				Subnets: []kops.ClusterSubnetSpec{
+					{Name: "subnet1", Type: kops.SubnetTypePublic, CIDR: "10.10.10.0/24"},
+				},
+			},
+			EtcdClusters: []kops.EtcdClusterSpec{
+				{
+					Name: "main",
+					Members: []kops.EtcdMemberSpec{
+						{Name: "us-test-1a", InstanceGroup: new("master-us-test-1a")},
+					},
+				},
+			},
+		}
+		errs := validateClusterSpec(clusterSpec, &kops.Cluster{Spec: *clusterSpec}, field.NewPath("spec"), true)
+		testErrors(t, g.CloudProvider, errs, g.ExpectedErrors)
+	}
+}
+
 type caliInput struct {
 	Cluster *kops.ClusterSpec
 	Calico  *kops.CalicoNetworkingSpec

@@ -118,6 +118,12 @@ const (
 	// AWSLBCMetricsPort is reserved for the AWS Load Balancer Controller's metrics.
 	AWSLBCMetricsPort = 9442
 
+	// KarpenterMetricsPort is reserved for the metrics of Karpenter, when it runs on the host network.
+	KarpenterMetricsPort = 9444
+
+	// KarpenterHealthPort is reserved for the health probes of Karpenter, when it runs on the host network.
+	KarpenterHealthPort = 9445
+
 	// KubeletAPI is the port where kubelet listens
 	KubeletAPI = 10250
 
