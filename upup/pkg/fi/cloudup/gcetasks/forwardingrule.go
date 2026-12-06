@@ -46,6 +46,7 @@ type ForwardingRule struct {
 
 	IPProtocol          string
 	LoadBalancingScheme *string
+	AllowGlobalAccess   *bool
 	Network             *Network
 	Subnetwork          *Subnet
 	BackendService      *BackendService
@@ -120,6 +121,9 @@ func (e *ForwardingRule) Find(c *fi.CloudupContext) (*ForwardingRule, error) {
 	if r.LoadBalancingScheme != "" {
 		actual.LoadBalancingScheme = new(r.LoadBalancingScheme)
 	}
+	if e.AllowGlobalAccess != nil {
+		actual.AllowGlobalAccess = new(r.AllowGlobalAccess)
+	}
 	if r.Network != "" {
 		actual.Network = &Network{
 			Name: new(lastComponent(r.Network)),
@@ -169,6 +173,9 @@ func (_ *ForwardingRule) RenderGCE(t *gce.GCEAPITarget, a, e, changes *Forwardin
 
 	if e.LoadBalancingScheme != nil {
 		o.LoadBalancingScheme = *e.LoadBalancingScheme
+	}
+	if e.AllowGlobalAccess != nil {
+		o.AllowGlobalAccess = *e.AllowGlobalAccess
 	}
 
 	if e.TargetPool != nil {
@@ -289,6 +296,7 @@ type terraformForwardingRule struct {
 	IPAddress           *terraformWriter.Literal `cty:"ip_address"`
 	IPProtocol          string                   `cty:"ip_protocol"`
 	LoadBalancingScheme *string                  `cty:"load_balancing_scheme"`
+	AllowGlobalAccess   *bool                    `cty:"allow_global_access"`
 	Network             *terraformWriter.Literal `cty:"network"`
 	Subnetwork          *terraformWriter.Literal `cty:"subnetwork"`
 	BackendService      *terraformWriter.Literal `cty:"backend_service"`
@@ -302,6 +310,7 @@ func (_ *ForwardingRule) RenderTerraform(t *terraform.TerraformTarget, a, e, cha
 		Name:                name,
 		IPProtocol:          e.IPProtocol,
 		LoadBalancingScheme: e.LoadBalancingScheme,
+		AllowGlobalAccess:   e.AllowGlobalAccess,
 		Ports:               e.Ports,
 		PortRange:           e.PortRange,
 		Labels:              e.Labels,

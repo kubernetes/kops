@@ -118,3 +118,39 @@ func TestEtcdLoadBalancerWhenUpdatingOnlyNodes(t *testing.T) {
 		t.Errorf("forwarding rule of etcd not found")
 	}
 }
+
+func TestInternalLoadBalancerMultiRegionGlobalAccess(t *testing.T) {
+	cluster := testutils.BuildMinimalClusterGCE("minimal-gce.example.com", "testproject")
+	cluster.Spec.API.LoadBalancer = &kops.LoadBalancerAccessSpec{Type: kops.LoadBalancerTypeInternal}
+	cluster.Spec.Networking.Subnets = append(cluster.Spec.Networking.Subnets, kops.ClusterSubnetSpec{
+		Name:   "us-east1",
+		Region: "us-east1",
+		Type:   kops.SubnetTypePrivate,
+	})
+
+	controlPlane := newInstanceGroup("master-us-test1-a", kops.InstanceGroupRoleControlPlane)
+	b := &APILoadBalancerBuilder{
+		GCEModelContext: &GCEModelContext{
+			KopsModelContext: &model.KopsModelContext{
+				IAMModelContext:   iam.IAMModelContext{Cluster: cluster},
+				AllInstanceGroups: []*kops.InstanceGroup{controlPlane},
+				InstanceGroups:    []*kops.InstanceGroup{controlPlane},
+			},
+		},
+		Lifecycle: fi.LifecycleSync,
+	}
+	c := &fi.CloudupModelBuilderContext{
+		Tasks: make(map[string]fi.CloudupTask),
+	}
+	if err := b.Build(c); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	apiFR, ok := c.Tasks["ForwardingRule/"+b.NameForForwardingRule("api-us-test1-a")].(*gcetasks.ForwardingRule)
+	if !ok {
+		t.Fatalf("api forwarding rule not found")
+	}
+	if !fi.ValueOf(apiFR.AllowGlobalAccess) {
+		t.Errorf("api forwarding rule AllowGlobalAccess = %v, want true", apiFR.AllowGlobalAccess)
+	}
+}
