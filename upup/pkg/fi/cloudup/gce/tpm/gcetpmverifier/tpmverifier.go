@@ -149,8 +149,8 @@ func (v *tpmVerifier) VerifyToken(ctx context.Context, rawRequest *http.Request,
 		return nil, fmt.Errorf("error fetching instance from compute API: %w", err)
 	}
 
-	if !strings.HasPrefix(gce.LastComponent(instance.Zone), v.opt.Region+"-") {
-		return nil, fmt.Errorf("instance was in zone %q, expected region %q", instance.Zone, v.opt.Region)
+	if !v.opt.IsZoneAllowed(instance.Zone) {
+		return nil, fmt.Errorf("instance was in zone %q, not in allowed regions", instance.Zone)
 	}
 
 	capgRole := instance.Labels[nodeidentitygce.LabelKeyCAPIRoleName]
