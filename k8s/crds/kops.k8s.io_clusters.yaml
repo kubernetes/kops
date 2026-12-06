@@ -507,8 +507,11 @@ spec:
                       which the GCE VM runs
                     type: string
                   gceUseStartupScript:
-                    description: GCEUseStartupScript specifies enables using startup-script
-                      instead of user-data metadata.
+                    description: |-
+                      GCEUseStartupScript controls whether GCE instances pass the node bootstrap script via
+                      the "startup-script" metadata key instead of "user-data" (cloud-init).
+                      When unset, kOps defaults to "startup-script" unless the instance group configures
+                      additionalUserData (which requires "user-data"). Set to false to force "user-data".
                     type: boolean
                   gcpPDCSIDriver:
                     description: GCPPDCSIDriver is the config for the GCP PD CSI driver
