@@ -68,6 +68,10 @@ func main() {
 		klog.Exitf("--conf is required")
 	}
 
+	if target != "dryrun" {
+		silenceSystemdConsoleStatus()
+	}
+
 	retries := flagRetries
 
 	for {
