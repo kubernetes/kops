@@ -705,3 +705,22 @@ func TestSetupZonesLinodeSingleRegionOnly(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+func TestSetupZonesGCEOrdersControlPlaneFirst(t *testing.T) {
+	opt := &NewClusterOptions{
+		Zones:             []string{"us-central1-a", "us-west1-a"},
+		ControlPlaneZones: []string{"us-west1-a"},
+	}
+	cluster := &api.Cluster{
+		Spec: api.ClusterSpec{
+			CloudProvider: api.CloudProviderSpec{GCE: &api.GCESpec{}},
+		},
+	}
+
+	if _, err := setupZones(opt, cluster, sets.NewString("us-central1-a", "us-west1-a")); err != nil {
+		t.Fatalf("setupZones() error = %v", err)
+	}
+	if len(cluster.Spec.Networking.Subnets) != 2 || cluster.Spec.Networking.Subnets[0].Region != "us-west1" {
+		t.Fatalf("expected control-plane region us-west1 first, got %+v", cluster.Spec.Networking.Subnets)
+	}
+}
