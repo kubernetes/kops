@@ -19,7 +19,9 @@ package nodetasks
 import (
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
+	"net/url"
 	"strconv"
 
 	"k8s.io/kops/pkg/apis/nodeup"
@@ -38,6 +40,10 @@ type BootstrapClientTask struct {
 
 	// Client holds the client wrapper for the kops-bootstrap protocol
 	Client *kopscontrollerclient.Client
+
+	// Servers is an optional list of kops-controller server URLs to try in order.
+	// When empty, Client.BaseURL is used directly.
+	Servers []string
 
 	// UseChallengeCallback is true if we should run a challenge responder during the request.
 	UseChallengeCallback bool
@@ -81,22 +87,20 @@ func (b *BootstrapClientTask) Run(c *fi.NodeupContext) error {
 		KeypairIDs: b.KeypairIDs,
 	}
 
-	var challengeServer *bootstrap.ChallengeServer
+	var challengeListener *bootstrap.ChallengeListener
 	if b.UseChallengeCallback {
 		s, err := bootstrap.NewChallengeServer(b.ClusterName, b.Client.CAs)
 		if err != nil {
 			return err
 		}
-		challengeServer = s
 		listen := ":" + strconv.Itoa(wellknownports.NodeupChallenge)
 
-		listener, err := challengeServer.NewListener(ctx, listen)
+		listener, err := s.NewListener(ctx, listen)
 		if err != nil {
 			return fmt.Errorf("error starting challenge listener: %w", err)
 		}
-		defer listener.Stop()
-
-		req.Challenge = listener.CreateChallenge()
+		challengeListener = listener
+		defer challengeListener.Stop()
 	}
 
 	if b.keys == nil {
@@ -125,9 +129,36 @@ func (b *BootstrapClientTask) Run(c *fi.NodeupContext) error {
 	}
 
 	var resp nodeup.BootstrapResponse
-	err := b.Client.Query(ctx, &req, &resp)
-	if err != nil {
-		return err
+	if len(b.Servers) == 0 {
+		if challengeListener != nil {
+			req.Challenge = challengeListener.CreateChallenge()
+		}
+		if err := b.Client.Query(ctx, &req, &resp); err != nil {
+			return err
+		}
+	} else {
+		var errs []error
+		ok := false
+		for _, server := range b.Servers {
+			u, err := url.Parse(server)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("unable to parse configuration server url %q: %w", server, err))
+				continue
+			}
+			b.Client.BaseURL = *u
+			if challengeListener != nil {
+				req.Challenge = challengeListener.CreateChallenge()
+			}
+			if err := b.Client.Query(ctx, &req, &resp); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			ok = true
+			break
+		}
+		if !ok {
+			return errors.Join(errs...)
+		}
 	}
 
 	for name, certRequest := range b.Certs {

@@ -21,7 +21,9 @@ import (
 	"net"
 	"net/url"
 	"strconv"
+	"time"
 
+	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/kops/pkg/apis/kops"
 	"k8s.io/kops/pkg/bootstrap"
 	"k8s.io/kops/pkg/bootstrap/awsbootstrap"
@@ -112,15 +114,10 @@ func (b BootstrapClientBuilder) Build(c *fi.NodeupModelBuilderContext) error {
 		return fmt.Errorf("unsupported cloud provider for authenticator %q", b.CloudProvider())
 	}
 
-	baseURL := url.URL{
-		Scheme: "https",
-		Host:   net.JoinHostPort("kops-controller.internal."+b.NodeupConfig.ClusterName, strconv.Itoa(wellknownports.KopsControllerPort)),
-		Path:   "/",
-	}
-
-	bootstrapClient := kopscontrollerclient.New(authenticator, []byte(b.NodeupConfig.CAs[fi.CertificateIDCA]), baseURL)
+	bootstrapClient, servers := b.buildBootstrapClient(authenticator)
 	bootstrapClientTask := &nodetasks.BootstrapClientTask{
 		Client:     bootstrapClient,
+		Servers:    servers,
 		Certs:      b.bootstrapCerts,
 		KeypairIDs: b.bootstrapKeypairIDs,
 	}
@@ -134,6 +131,38 @@ func (b BootstrapClientBuilder) Build(c *fi.NodeupModelBuilderContext) error {
 
 	c.AddTask(bootstrapClientTask)
 	return nil
+}
+
+// perServerBootstrapBackoff bounds retries per server when multiple config
+// server addresses are configured so an unreachable address family does not
+// starve a reachable one.
+var perServerBootstrapBackoff = wait.Backoff{
+	Duration: 1 * time.Second,
+	Factor:   2,
+	Jitter:   0.1,
+	Cap:      15 * time.Second,
+	Steps:    8,
+}
+
+func (b BootstrapClientBuilder) buildBootstrapClient(authenticator bootstrap.Authenticator) (*kopscontrollerclient.Client, []string) {
+	cas := []byte(b.NodeupConfig.CAs[fi.CertificateIDCA])
+	if b.BootConfig != nil && b.BootConfig.ConfigServer != nil && len(b.BootConfig.ConfigServer.Servers) > 0 {
+		if len(cas) == 0 {
+			cas = []byte(b.BootConfig.ConfigServer.CACertificates)
+		}
+		client := kopscontrollerclient.NewWithTLSServerName(authenticator, cas, url.URL{}, b.BootConfig.ConfigServer.TLSServerName)
+		if len(b.BootConfig.ConfigServer.Servers) > 1 {
+			client.Backoff = perServerBootstrapBackoff
+		}
+		return client, b.BootConfig.ConfigServer.Servers
+	}
+
+	baseURL := url.URL{
+		Scheme: "https",
+		Host:   net.JoinHostPort("kops-controller.internal."+b.NodeupConfig.ClusterName, strconv.Itoa(wellknownports.KopsControllerPort)),
+		Path:   "/",
+	}
+	return kopscontrollerclient.New(authenticator, cas, baseURL), nil
 }
 
 var _ fi.NodeupModelBuilder = &BootstrapClientBuilder{}
