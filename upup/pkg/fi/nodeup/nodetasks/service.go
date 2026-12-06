@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"k8s.io/klog/v2"
@@ -331,11 +332,9 @@ func (s *Service) RenderLocal(_ *local.LocalTarget, a, e, changes *Service) erro
 			return fmt.Errorf("error writing systemd service file: %v", err)
 		}
 
-		klog.Infof("Reloading systemd configuration")
-		cmd := exec.Command("systemctl", "daemon-reload")
-		output, err := cmd.CombinedOutput()
-		if err != nil {
-			return fmt.Errorf("error doing systemd daemon-reload: %v\nOutput: %s", err, output)
+		seq := defaultSystemdReloader.markDirty()
+		if err := defaultSystemdReloader.reloadIfNeeded(seq); err != nil {
+			return err
 		}
 	}
 
@@ -409,10 +408,10 @@ func (s *Service) RenderLocal(_ *local.LocalTarget, a, e, changes *Service) erro
 		var args []string
 		if fi.ValueOf(e.Enabled) {
 			klog.Infof("Enabling service %q", serviceName)
-			args = []string{"enable", serviceName}
+			args = []string{"enable", "--no-reload", serviceName}
 		} else {
 			klog.Infof("Disabling service %q", serviceName)
-			args = []string{"disable", serviceName}
+			args = []string{"disable", "--no-reload", serviceName}
 		}
 		cmd := exec.Command("systemctl", args...)
 
@@ -424,6 +423,68 @@ func (s *Service) RenderLocal(_ *local.LocalTarget, a, e, changes *Service) erro
 
 	return nil
 }
+
+// systemdReloader coalesces concurrent daemon-reload requests across service
+// tasks while guaranteeing every caller observes a reload started after its
+// unit file write completed.
+type systemdReloader struct {
+	mu           sync.Mutex
+	cond         *sync.Cond
+	dirtySeq     uint64
+	completedSeq uint64
+	inFlight     bool
+	reload       func() error
+}
+
+func newSystemdReloader(reload func() error) *systemdReloader {
+	r := &systemdReloader{reload: reload}
+	r.cond = sync.NewCond(&r.mu)
+	return r
+}
+
+func (r *systemdReloader) markDirty() uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.dirtySeq++
+	return r.dirtySeq
+}
+
+func (r *systemdReloader) reloadIfNeeded(seq uint64) error {
+	r.mu.Lock()
+	for {
+		if r.completedSeq >= seq {
+			r.mu.Unlock()
+			return nil
+		}
+		if !r.inFlight {
+			r.inFlight = true
+			target := r.dirtySeq
+			r.mu.Unlock()
+
+			err := r.reload()
+
+			r.mu.Lock()
+			r.inFlight = false
+			if err == nil && target > r.completedSeq {
+				r.completedSeq = target
+			}
+			r.cond.Broadcast()
+			r.mu.Unlock()
+			return err
+		}
+		r.cond.Wait()
+	}
+}
+
+var defaultSystemdReloader = newSystemdReloader(func() error {
+	klog.Infof("Reloading systemd configuration")
+	cmd := exec.Command("systemctl", "daemon-reload")
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("error doing systemd daemon-reload: %v\nOutput: %s", err, output)
+	}
+	return nil
+})
 
 func (s *Service) GetName() *string {
 	return &s.Name
