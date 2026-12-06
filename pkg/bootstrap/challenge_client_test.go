@@ -17,17 +17,25 @@ limitations under the License.
 package bootstrap
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	cryptorand "crypto/rand"
+	"crypto/rsa"
 	"crypto/tls"
+	"crypto/x509"
 	"crypto/x509/pkix"
 	"fmt"
+	"strings"
 	"testing"
+	"time"
 
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 	"k8s.io/kops/pkg/apis/nodeup"
 	"k8s.io/kops/pkg/pki"
+	pb "k8s.io/kops/proto/kops/bootstrap/v1"
 	"k8s.io/kops/upup/pkg/fi"
 )
 
@@ -44,12 +52,186 @@ func (k *fakeKeystore) FindPrimaryKeypair(ctx context.Context, name string) (*pk
 	return k.certificate, k.privateKey, nil
 }
 
+// expectP384Key fails the test unless the certificate has an ECDSA P-384 key.
+func expectP384Key(t *testing.T, certificate *x509.Certificate) {
+	t.Helper()
+	publicKey, ok := certificate.PublicKey.(*ecdsa.PublicKey)
+	if !ok {
+		t.Fatalf("unexpected public key type %T for %q, expected *ecdsa.PublicKey", certificate.PublicKey, certificate.Subject.CommonName)
+	}
+	if publicKey.Curve != elliptic.P384() {
+		t.Errorf("unexpected curve %v for %q, expected P-384", publicKey.Curve.Params().Name, certificate.Subject.CommonName)
+	}
+}
+
+// startTestChallengeServer starts a challenge server for the cluster. It returns the
+// listener of the server, and a challenge client that holds the cluster CA.
+func startTestChallengeServer(t *testing.T, clusterName string) (*ChallengeListener, *ChallengeClient) {
+	t.Helper()
+	ctx := t.Context()
+
+	caKey, err := ecdsa.GenerateKey(elliptic.P256(), cryptorand.Reader)
+	if err != nil {
+		t.Fatalf("error generating CA key: %v", err)
+	}
+	caCertificate, caPrivateKey, _, err := pki.IssueCert(ctx, &pki.IssueCertRequest{
+		Type:       "ca",
+		Subject:    pkix.Name{CommonName: "kubernetes-ca"},
+		PrivateKey: &pki.PrivateKey{Key: caKey},
+	}, nil)
+	if err != nil {
+		t.Fatalf("error creating CA: %v", err)
+	}
+	caBundle, err := caCertificate.AsBytes()
+	if err != nil {
+		t.Fatalf("error encoding CA: %v", err)
+	}
+
+	server, err := NewChallengeServer(clusterName, caBundle)
+	if err != nil {
+		t.Fatalf("error from NewChallengeServer: %v", err)
+	}
+	listener, err := server.NewListener(ctx, "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("error from NewListener: %v", err)
+	}
+	t.Cleanup(listener.Stop)
+
+	c, err := NewChallengeClient(&fakeKeystore{certificate: caCertificate, privateKey: caPrivateKey})
+	if err != nil {
+		t.Fatalf("error from NewChallengeClient: %v", err)
+	}
+	return listener, c
+}
+
+// TestChallengeServerCertificate checks the certificate that a node sends in a
+// challenge, which is the certificate that kops-controller trusts.
+func TestChallengeServerCertificate(t *testing.T) {
+	listener, _ := startTestChallengeServer(t, "cluster.example.com")
+
+	certificate, err := pki.ParsePEMCertificate(listener.CreateChallenge().ServerCA)
+	if err != nil {
+		t.Fatalf("error parsing the challenge server certificate: %v", err)
+	}
+	expectP384Key(t, certificate.Certificate)
+	if certificate.Certificate.KeyUsage != x509.KeyUsageDigitalSignature {
+		t.Errorf("unexpected key usage %v, expected only digital signature", certificate.Certificate.KeyUsage)
+	}
+}
+
+// TestDoCallbackChallengeRejectsServer checks that kops-controller fails the challenge
+// if the challenge server does not present the certificate that it expects.
+func TestDoCallbackChallengeRejectsServer(t *testing.T) {
+	clusterName := "cluster.example.com"
+
+	grid := []struct {
+		name string
+		// challengeClusterName is the cluster that kops-controller runs the challenge for.
+		challengeClusterName string
+		// otherServerCertificate is true if the challenge carries the certificate
+		// of another challenge server of the same cluster.
+		otherServerCertificate bool
+		// expectedError is a part of the error from the certificate verification.
+		expectedError string
+	}{
+		{
+			name:                   "certificate of another challenge server",
+			challengeClusterName:   clusterName,
+			otherServerCertificate: true,
+			expectedError:          "x509: certificate signed by unknown authority",
+		},
+		{
+			name:                 "challenge server of another cluster",
+			challengeClusterName: "other.example.com",
+			expectedError:        "x509: certificate is valid for challenge-server.cluster.example.com, not challenge-server.other.example.com",
+		},
+	}
+	for _, g := range grid {
+		t.Run(g.name, func(t *testing.T) {
+			listener, c := startTestChallengeServer(t, clusterName)
+
+			challenge := listener.CreateChallenge()
+			if g.otherServerCertificate {
+				otherListener, _ := startTestChallengeServer(t, clusterName)
+				challenge.ServerCA = otherListener.CreateChallenge().ServerCA
+			}
+
+			bootstrapRequest := &nodeup.BootstrapRequest{Challenge: challenge}
+			err := c.DoCallbackChallenge(t.Context(), g.challengeClusterName, listener.Endpoint(), bootstrapRequest)
+			if err == nil {
+				t.Fatalf("expected an error from DoCallbackChallenge")
+			}
+			if !strings.Contains(err.Error(), g.expectedError) {
+				t.Errorf("unexpected error %q, expected it to contain %q", err, g.expectedError)
+			}
+		})
+	}
+}
+
+// TestChallengeWithRSAClientCertificate checks that the challenge server answers a
+// kops-controller that presents a client certificate with an RSA key. During a kOps
+// upgrade, a node can boot before the control plane is updated, and the kops-controller
+// of an earlier kOps release issues its client certificate with an RSA key.
+func TestChallengeWithRSAClientCertificate(t *testing.T) {
+	ctx := t.Context()
+	clusterName := "cluster.example.com"
+
+	// Pin the size of the client certificate key, so that a larger size from the
+	// environment does not slow the test down.
+	t.Setenv("KOPS_RSA_PRIVATE_KEY_SIZE", "2048")
+
+	listener, c := startTestChallengeServer(t, clusterName)
+	challenge := listener.CreateChallenge()
+
+	certificate, privateKey, _, err := pki.IssueCert(ctx, &pki.IssueCertRequest{
+		Validity: 1 * time.Hour,
+		Signer:   fi.CertificateIDCA,
+		Type:     "client",
+		Subject:  challengeKopsControllerSubject(clusterName),
+	}, c.keystore)
+	if err != nil {
+		t.Fatalf("error creating client certificate: %v", err)
+	}
+	if _, ok := privateKey.Key.(*rsa.PrivateKey); !ok {
+		t.Fatalf("unexpected client key type %T, expected *rsa.PrivateKey", privateKey.Key)
+	}
+
+	serverCAs := x509.NewCertPool()
+	if !serverCAs.AppendCertsFromPEM(challenge.ServerCA) {
+		t.Fatalf("error loading the challenge server certificate")
+	}
+	tlsConfig := &tls.Config{
+		RootCAs: serverCAs,
+		Certificates: []tls.Certificate{{
+			PrivateKey:  privateKey.Key,
+			Certificate: [][]byte{certificate.Certificate.Raw},
+		}},
+		ServerName: challengeServerHostName(clusterName),
+	}
+	conn, err := grpc.NewClient(listener.Endpoint(), grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)))
+	if err != nil {
+		t.Fatalf("error creating client for %q: %v", listener.Endpoint(), err)
+	}
+	defer conn.Close()
+
+	nonce := randomBytes(16)
+	response, err := pb.NewCallbackServiceClient(conn).Challenge(ctx, &pb.ChallengeRequest{
+		ChallengeId:     challenge.ChallengeID,
+		ChallengeRandom: nonce,
+	})
+	if err != nil {
+		t.Fatalf("error from callback challenge: %v", err)
+	}
+	if !bytes.Equal(response.GetChallengeResponse(), buildChallengeResponse(challenge.ChallengeSecret, nonce)) {
+		t.Errorf("callback challenge returned wrong result")
+	}
+}
+
 func TestDoCallbackChallenge(t *testing.T) {
 	clusterName := "cluster.example.com"
 
-	// The challenge server certificate has an RSA key, and so does the CA unless
-	// a case sets another key. Pin the key size, so that a larger size from the
-	// environment does not slow the test down.
+	// The CA has an RSA key unless a case sets another key. Pin the key size, so
+	// that a larger size from the environment does not slow the test down.
 	t.Setenv("KOPS_RSA_PRIVATE_KEY_SIZE", "2048")
 
 	ecdsaCAKey, err := ecdsa.GenerateKey(elliptic.P256(), cryptorand.Reader)
@@ -128,8 +310,10 @@ func TestDoCallbackChallenge(t *testing.T) {
 				t.Fatalf("error from NewChallengeClient: %v", err)
 			}
 
-			// The challenge server on a node must accept the ECDSA client
-			// certificate that the cluster CA signed.
+			// The challenge must succeed with ECDSA keys on both sides:
+			// kops-controller verifies the self-signed server certificate, and the
+			// challenge server verifies the client certificate that the cluster CA
+			// signed.
 			bootstrapRequest := &nodeup.BootstrapRequest{Challenge: listener.CreateChallenge()}
 			if err := c.DoCallbackChallenge(ctx, clusterName, listener.Endpoint(), bootstrapRequest); err != nil {
 				t.Fatalf("error from DoCallbackChallenge: %v", err)
@@ -147,14 +331,7 @@ func TestDoCallbackChallenge(t *testing.T) {
 			if len(connectionState.PeerCertificates) == 0 {
 				t.Fatalf("the challenge server did not receive a client certificate")
 			}
-			peerCertificate := connectionState.PeerCertificates[0]
-			publicKey, ok := peerCertificate.PublicKey.(*ecdsa.PublicKey)
-			if !ok {
-				t.Fatalf("unexpected public key type %T, expected *ecdsa.PublicKey", peerCertificate.PublicKey)
-			}
-			if publicKey.Curve != elliptic.P384() {
-				t.Errorf("unexpected curve %v, expected P-384", publicKey.Curve.Params().Name)
-			}
+			expectP384Key(t, connectionState.PeerCertificates[0])
 		})
 	}
 }

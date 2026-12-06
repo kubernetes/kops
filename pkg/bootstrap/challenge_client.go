@@ -56,7 +56,7 @@ func (c *ChallengeClient) getClientCertificate(ctx context.Context, clusterName 
 		return nil, fmt.Errorf("error generating private key: %w", err)
 	}
 
-	certificate, privateKey, _, err := pki.IssueCert(ctx, &pki.IssueCertRequest{
+	certificate, _, _, err := pki.IssueCert(ctx, &pki.IssueCertRequest{
 		Validity:   1 * time.Hour,
 		Signer:     fi.CertificateIDCA,
 		Type:       "client",
@@ -68,7 +68,7 @@ func (c *ChallengeClient) getClientCertificate(ctx context.Context, clusterName 
 	}
 
 	clientCertificate := &tls.Certificate{
-		PrivateKey:  privateKey.Key,
+		PrivateKey:  key,
 		Certificate: [][]byte{certificate.Certificate.Raw},
 		Leaf:        certificate.Certificate,
 	}
