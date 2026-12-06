@@ -339,6 +339,7 @@ type ForwardingRuleClient interface {
 	Get(ctx context.Context, project, region, name string) (*compute.ForwardingRule, error)
 	List(ctx context.Context, project, region string) ([]*compute.ForwardingRule, error)
 	SetLabels(ctx context.Context, project, region, resource string, request *compute.RegionSetLabelsRequest) (*compute.Operation, error)
+	SetAllowGlobalAccess(ctx context.Context, project, region, name string, allow bool) (*compute.Operation, error)
 }
 
 type forwardingRuleClientImpl struct {
@@ -361,6 +362,15 @@ func (c *forwardingRuleClientImpl) Get(ctx context.Context, project, region, nam
 
 func (c *forwardingRuleClientImpl) SetLabels(ctx context.Context, project string, region string, resource string, request *compute.RegionSetLabelsRequest) (*compute.Operation, error) {
 	return c.srv.SetLabels(project, region, resource, request).Context(ctx).Do()
+}
+
+func (c *forwardingRuleClientImpl) SetAllowGlobalAccess(ctx context.Context, project, region, name string, allow bool) (*compute.Operation, error) {
+	patch := &compute.ForwardingRule{
+		AllowGlobalAccess: allow,
+		// The API distinguishes false from an omitted field in a PATCH.
+		ForceSendFields: []string{"AllowGlobalAccess"},
+	}
+	return c.srv.Patch(project, region, name, patch).Context(ctx).Do()
 }
 
 func (c *forwardingRuleClientImpl) List(ctx context.Context, project, region string) ([]*compute.ForwardingRule, error) {

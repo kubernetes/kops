@@ -91,6 +91,18 @@ func (c *forwardingRuleClient) SetLabels(ctx context.Context, project, region, n
 	return doneOperation(), nil
 }
 
+func (c *forwardingRuleClient) SetAllowGlobalAccess(ctx context.Context, project, region, name string, allow bool) (*compute.Operation, error) {
+	c.Lock()
+	defer c.Unlock()
+
+	fr, ok := c.forwardingRules[project][region][name]
+	if !ok {
+		return nil, notFoundError()
+	}
+	fr.AllowGlobalAccess = allow
+	return doneOperation(), nil
+}
+
 func (c *forwardingRuleClient) Delete(ctx context.Context, project, region, name string) (*compute.Operation, error) {
 	c.Lock()
 	defer c.Unlock()
