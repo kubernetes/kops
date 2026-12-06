@@ -38,7 +38,6 @@ import (
 	"k8s.io/kops/upup/pkg/fi/cloudup/linode"
 	"k8s.io/kops/upup/pkg/fi/cloudup/scaleway"
 
-	"github.com/blang/semver/v4"
 	utilnet "k8s.io/apimachinery/pkg/util/net"
 	"k8s.io/klog/v2"
 )
@@ -361,26 +360,24 @@ func (b *KopsModelContext) UseSSHKey() bool {
 	return *sshKeyName != ""
 }
 
-// KubernetesVersion parses the semver version of kubernetes, from the cluster spec
-func (b *KopsModelContext) KubernetesVersion() semver.Version {
-	// TODO: Remove copy-pasting c.f. https://github.com/kubernetes/kops/blob/master/pkg/model/components/context.go#L32
-
+// KubernetesVersion parses the semver version of kubernetes from the cluster spec, wraps it in KubernetesVersion, and returns it
+func (b *KopsModelContext) KubernetesVersion() model.KubernetesVersion {
 	kubernetesVersion := b.Cluster.Spec.KubernetesVersion
 
 	if kubernetesVersion == "" {
 		klog.Fatalf("KubernetesVersion is required")
 	}
 
-	sv, err := util.ParseKubernetesVersion(kubernetesVersion)
-	if err != nil || sv == nil {
+	parsed, err := model.ParseKubernetesVersion(kubernetesVersion)
+	if err != nil || parsed == nil {
 		klog.Fatalf("unable to determine kubernetes version from %q: %v", kubernetesVersion, err)
 	}
-	return *sv
+	return *parsed
 }
 
 // IsKubernetesGTE checks if the kubernetes version is at least version, ignoring prereleases / patches
 func (b *KopsModelContext) IsKubernetesGTE(version string) bool {
-	return util.IsKubernetesGTE(version, b.KubernetesVersion())
+	return b.KubernetesVersion().IsGTE(version)
 }
 
 // IsKubernetesLT checks if the kubernetes version is before the specified version, ignoring prereleases / patches
