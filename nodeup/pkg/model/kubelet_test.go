@@ -19,6 +19,8 @@ package model
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -26,6 +28,7 @@ import (
 	"testing"
 	"time"
 
+	gcemetadata "cloud.google.com/go/compute/metadata"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/klog/v2"
 
@@ -602,5 +605,31 @@ func Test_Kubelet_BuildFlags(t *testing.T) {
 				t.Errorf("BuildFlags(%+v) = %q, want %q", tc.config, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestGCEProviderID(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/computeMetadata/v1/project/project-id":
+			_, _ = w.Write([]byte("my-project"))
+		case "/computeMetadata/v1/instance/zone":
+			_, _ = w.Write([]byte("projects/12345/zones/us-east1-b"))
+		case "/computeMetadata/v1/instance/name":
+			_, _ = w.Write([]byte("nodes-us-east1-b-abcd"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	t.Setenv("GCE_METADATA_HOST", strings.TrimPrefix(srv.URL, "http://"))
+	got, err := gceProviderID(context.Background(), gcemetadata.NewClient(srv.Client()))
+	if err != nil {
+		t.Fatalf("gceProviderID() error = %v", err)
+	}
+	want := "gce://my-project/us-east1-b/nodes-us-east1-b-abcd"
+	if got != want {
+		t.Errorf("gceProviderID() = %q, want %q", got, want)
 	}
 }

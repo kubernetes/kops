@@ -28,6 +28,7 @@ import (
 	"strings"
 	"time"
 
+	gcemetadata "cloud.google.com/go/compute/metadata"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/feature/ec2/imds"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
@@ -141,7 +142,10 @@ func (b *KubeletBuilder) Build(c *fi.NodeupModelBuilderContext) error {
 			}
 			providerID = "digitalocean://" + dropletID
 		} else if b.CloudProvider() == kops.CloudProviderGCE {
-			// TODO
+			providerID, err = gceProviderID(ctx, gcemetadata.NewClient(nil))
+			if err != nil {
+				return err
+			}
 		}
 
 		t, err := b.buildKubeletComponentConfig(kubeletConfig, providerID)
@@ -285,6 +289,22 @@ func (b *KubeletBuilder) Build(c *fi.NodeupModelBuilderContext) error {
 	c.AddTask(b.buildSystemdService())
 
 	return nil
+}
+
+func gceProviderID(ctx context.Context, client *gcemetadata.Client) (string, error) {
+	projectID, err := client.ProjectIDWithContext(ctx)
+	if err != nil {
+		return "", fmt.Errorf("error querying GCE project ID: %w", err)
+	}
+	zone, err := client.ZoneWithContext(ctx)
+	if err != nil {
+		return "", fmt.Errorf("error querying GCE zone: %w", err)
+	}
+	instanceName, err := client.InstanceNameWithContext(ctx)
+	if err != nil {
+		return "", fmt.Errorf("error querying GCE instance name: %w", err)
+	}
+	return fmt.Sprintf("gce://%s/%s/%s", projectID, zone, instanceName), nil
 }
 
 func (b *KubeletBuilder) buildKubeletComponentConfig(kubeletConfig *kops.KubeletConfigSpec, providerID string) (*nodetasks.File, error) {
