@@ -53,8 +53,10 @@ func (b *GCPCloudControllerManagerOptionsBuilder) BuildOptions(cluster *kops.Clu
 		ccmConfig.ClusterCIDR = clusterSpec.Networking.PodCIDR
 	}
 
-	if gcenames.UsesIPAliases(cluster) {
-		// We don't need to configure routes if we are using ipalias; these are "real" IPs
+	usesCiliumOverlay := clusterSpec.Networking.Cilium != nil && clusterSpec.Networking.Cilium.Tunnel != "disabled"
+
+	if gcenames.UsesIPAliases(cluster) || usesCiliumOverlay {
+		// We don't need to configure routes if we are using ipalias or Cilium overlay networking.
 		ccmConfig.ConfigureCloudRoutes = new(false)
 	}
 
