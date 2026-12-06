@@ -20,12 +20,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
-
-	"maps"
 
 	"cloud.google.com/go/storage"
 	"golang.org/x/oauth2/google"
@@ -47,6 +47,8 @@ type GCECloud interface {
 	IAM() IamClient
 	CloudDNS() DNSClient
 	Project() string
+	Regions() []string
+	WithRegions(regions []string) GCECloud
 	WaitForOp(op *compute.Operation) error
 	Labels() map[string]string
 	Zones() ([]string, error)
@@ -73,6 +75,7 @@ type gceCloudImplementation struct {
 	cloudResourceManager *cloudresourcemanager.Service
 
 	region  string
+	regions []string
 	project string
 
 	// projectInfo caches the project info from the compute API
@@ -235,6 +238,22 @@ func (c *gceCloudImplementation) Region() string {
 	return c.region
 }
 
+// Regions returns all regions configured for the cluster, defaulting to the primary region.
+func (c *gceCloudImplementation) Regions() []string {
+	if len(c.regions) > 0 {
+		return slices.Clone(c.regions)
+	}
+	return []string{c.region}
+}
+
+// WithRegions returns a copy of the GCECloud bound to the specified regions.
+func (c *gceCloudImplementation) WithRegions(regions []string) GCECloud {
+	i := &gceCloudImplementation{}
+	*i = *c
+	i.regions = slices.Clone(regions)
+	return i
+}
+
 // Project returns private struct element project.
 func (c *gceCloudImplementation) Project() string {
 	return c.project
@@ -287,18 +306,19 @@ func GetZones(c GCECloud) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("error listing zones: %v", err)
 	}
+	regions := c.Regions()
 	for _, gceZone := range gceZones {
 		u, err := ParseGoogleCloudURL(gceZone.Region)
 		if err != nil {
 			return nil, err
 		}
-		if u.Name != c.Region() {
+		if !slices.Contains(regions, u.Name) {
 			continue
 		}
 		zones = append(zones, gceZone.Name)
 	}
 	if len(zones) == 0 {
-		return nil, fmt.Errorf("unable to determine zones in region %q", c.Region())
+		return nil, fmt.Errorf("unable to determine zones in regions %v", regions)
 	}
 
 	klog.Infof("Scanning zones: %v", zones)

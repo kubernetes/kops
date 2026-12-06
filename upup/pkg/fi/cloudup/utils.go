@@ -47,9 +47,18 @@ func BuildCloud(cluster *kops.Cluster) (fi.Cloud, error) {
 	switch cluster.GetCloudProvider() {
 	case kops.CloudProviderGCE:
 		{
+			var regions []string
+			seen := make(map[string]struct{})
 			for _, subnet := range cluster.Spec.Networking.Subnets {
-				if subnet.Region != "" {
+				if subnet.Region == "" {
+					continue
+				}
+				if region == "" {
 					region = subnet.Region
+				}
+				if _, ok := seen[subnet.Region]; !ok {
+					seen[subnet.Region] = struct{}{}
+					regions = append(regions, subnet.Region)
 				}
 			}
 			if region == "" {
@@ -69,7 +78,7 @@ func BuildCloud(cluster *kops.Cluster) (fi.Cloud, error) {
 				return nil, err
 			}
 
-			cloud = gceCloud
+			cloud = gceCloud.WithRegions(regions)
 		}
 
 	case kops.CloudProviderAWS:
