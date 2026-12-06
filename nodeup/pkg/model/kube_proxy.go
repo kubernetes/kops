@@ -40,14 +40,10 @@ var _ fi.NodeupModelBuilder = &KubeProxyBuilder{}
 // Build is responsible for building the kube-proxy manifest
 // TODO we should probably change this to a daemonset in the future and follow the kubeadm path
 func (b *KubeProxyBuilder) Build(c *fi.NodeupModelBuilderContext) error {
+	// The kube-proxy configuration is left out for instances that don't need kube-proxy; see
+	// nodeup.needsKubeProxy.
 	if b.NodeupConfig.KubeProxy == nil {
 		klog.V(2).Infof("Kube-proxy is disabled, will not create configuration for it.")
-		return nil
-	}
-
-	role := b.BootConfig.InstanceGroupRole
-	if role.HasEtcd() || role.HasKubeControllerManager() || role.HasScheduler() {
-		klog.V(2).Infof("Kube-proxy is disabled, role %s does not need kube-proxy.", role)
 		return nil
 	}
 
@@ -75,7 +71,11 @@ func (b *KubeProxyBuilder) Build(c *fi.NodeupModelBuilderContext) error {
 		var kubeconfig fi.Resource
 		var err error
 
-		if b.HasAPIServer {
+		// Choose the credentials the same way the kubelet does. Every control-plane-type
+		// instance, including dedicated etcd, kube-scheduler and kube-controller-manager
+		// instances, signs its own certificates from the keystore; those instances never
+		// bootstrap through kops-controller, so a bootstrap kubeconfig would never be written.
+		if b.canSignCertificates() {
 			kubeconfig = b.BuildIssuedKubeconfig("kube-proxy", nodetasks.PKIXName{CommonName: rbac.KubeProxy}, c)
 		} else {
 			kubeconfig, err = b.BuildBootstrapKubeconfig("kube-proxy", c)

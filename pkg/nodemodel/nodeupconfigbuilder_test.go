@@ -21,6 +21,8 @@ import (
 	"testing"
 
 	"k8s.io/kops/pkg/apis/kops"
+	"k8s.io/kops/pkg/apis/nodeup"
+	"k8s.io/kops/util/pkg/architectures"
 )
 
 func TestSelectControlPlaneIPs(t *testing.T) {
@@ -102,5 +104,31 @@ func TestBuildConfigServerOptionsUsesDNSNameByDefault(t *testing.T) {
 	}
 	if got, want := options.Servers, []string{"https://kops-controller.internal.cluster.k8s.local:3988/"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("Servers = %v, want %v", got, want)
+	}
+}
+
+// TestImagesForRoleUnionsCompositeRoles checks that an instance group carrying several roles
+// preloads the images of each of them, and the images they share only once. The image lists
+// are computed per individual role, so a composite role has no entry of its own.
+func TestImagesForRoleUnionsCompositeRoles(t *testing.T) {
+	kubeProxy := &nodeup.Image{Sources: []string{"https://example.com/kube-proxy.tar"}, Hash: "proxy"}
+	apiserver := &nodeup.Image{Sources: []string{"https://example.com/kube-apiserver.tar"}, Hash: "apiserver"}
+	scheduler := &nodeup.Image{Sources: []string{"https://example.com/kube-scheduler.tar"}, Hash: "scheduler"}
+
+	n := &nodeUpConfigBuilder{
+		images: map[kops.InstanceGroupRole]map[architectures.Architecture][]*nodeup.Image{
+			kops.InstanceGroupRoleAPIServer: {architectures.ArchitectureAmd64: {kubeProxy, apiserver}},
+			kops.InstanceGroupRoleScheduler: {architectures.ArchitectureAmd64: {kubeProxy, scheduler}},
+		},
+	}
+
+	single := n.imagesForRole(kops.InstanceGroupRoleAPIServer)
+	if want := []*nodeup.Image{kubeProxy, apiserver}; !reflect.DeepEqual(single[architectures.ArchitectureAmd64], want) {
+		t.Errorf("single role: got %v, want %v", single[architectures.ArchitectureAmd64], want)
+	}
+
+	composite := n.imagesForRole("Scheduler,APIServer")
+	if want := []*nodeup.Image{kubeProxy, apiserver, scheduler}; !reflect.DeepEqual(composite[architectures.ArchitectureAmd64], want) {
+		t.Errorf("composite role: got %v, want %v", composite[architectures.ArchitectureAmd64], want)
 	}
 }

@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -331,7 +332,8 @@ func RunRollingUpdateCluster(ctx context.Context, f *util.Factory, out io.Writer
 				return fmt.Errorf("invalid instance group role %q", role)
 			}
 			for _, ig := range instanceGroups {
-				if ig.Spec.Role == s {
+				// A group carrying several roles matches each of them, but is only listed once.
+				if ig.Spec.Role.HasRole(s) && !slices.Contains(filtered, ig) {
 					filtered = append(filtered, ig)
 				}
 			}

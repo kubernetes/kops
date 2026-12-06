@@ -882,6 +882,30 @@ func (c *Cluster) FillDefaults() error {
 }
 
 // SharedVPC is a simple helper function which makes the templates for a shared VPC clearer
+// InstallsCSINodePluginOnEveryNode reports whether the cluster installs a CSI driver whose node
+// plugin DaemonSet tolerates every taint, and so runs on every Linux instance in the cluster,
+// including dedicated etcd, kube-scheduler and kube-controller-manager instances. The node
+// plugin reaches the API server through the in-cluster "kubernetes" Service, so those instances
+// then need kube-proxy too.
+//
+// This mirrors the conditions under which the bootstrap channel builder installs the GCE PD,
+// AWS EBS, Azure Disk and Hetzner CSI drivers. The Scaleway and DigitalOcean node plugins do
+// not tolerate the control-plane role taints, so they never land on those instances.
+func (c *Cluster) InstallsCSINodePluginOnEveryNode() bool {
+	switch c.GetCloudProvider() {
+	case CloudProviderGCE:
+		gce := c.Spec.CloudProvider.GCE
+		return gce != nil && gce.PDCSIDriver != nil && gce.PDCSIDriver.Enabled != nil && *gce.PDCSIDriver.Enabled
+	case CloudProviderAWS:
+		aws := c.Spec.CloudProvider.AWS
+		return aws != nil && (aws.EBSCSIDriver == nil || aws.EBSCSIDriver.Managed == nil || *aws.EBSCSIDriver.Managed)
+	case CloudProviderAzure, CloudProviderHetzner:
+		return true
+	default:
+		return false
+	}
+}
+
 func (c *Cluster) SharedVPC() bool {
 	return c.Spec.Networking.NetworkID != ""
 }
