@@ -14,7 +14,7 @@ definition: |
   EnvironmentFile=/etc/sysconfig/kops-configuration
   EnvironmentFile=/etc/environment
   ExecStart=/opt/kops/bin/nodeup --conf=/opt/kops/conf/kube_env.yaml --v=8
-  Type=oneshot
+  Type=exec
 
   [Install]
   WantedBy=multi-user.target

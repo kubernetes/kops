@@ -254,10 +254,9 @@ func (b *ContainerdBuilder) buildSystemdServiceOverrideContainerOS(c *fi.NodeupM
 			{"systemctl", "daemon-reload"},
 			{"systemctl", "restart", "containerd.service"},
 			// We need to restart kops-configuration service since nodeup needs to load images
-			// into containerd with the new config. We restart in the background because
-			// kops-configuration is of type "one-shot", so the restart command will wait for
-			// nodeup to finish executing.
-			{"systemctl", "restart", "kops-configuration.service", "&"},
+			// into containerd with the new config. Use --no-block so systemctl does not wait
+			// synchronously on the currently running nodeup service.
+			{"systemctl", "restart", "--no-block", "kops-configuration.service"},
 		},
 	})
 }
@@ -281,10 +280,9 @@ func (b *ContainerdBuilder) buildSystemdServiceOverrideFlatcar(c *fi.NodeupModel
 			{"systemctl", "daemon-reload"},
 			{"systemctl", "restart", "containerd.service"},
 			// We need to restart kops-configuration service since nodeup needs to load images
-			// into containerd with the new config. We restart in the background because
-			// kops-configuration is of type "one-shot", so the restart command will wait for
-			// nodeup to finish executing.
-			{"systemctl", "restart", "kops-configuration.service", "&"},
+			// into containerd with the new config. Use --no-block so systemctl does not wait
+			// synchronously on the currently running nodeup service.
+			{"systemctl", "restart", "--no-block", "kops-configuration.service"},
 		},
 	})
 }

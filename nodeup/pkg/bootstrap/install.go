@@ -142,7 +142,10 @@ func (i *Installation) buildSystemdJob() *nodetasks.InstallService {
 	manifest.Set("Service", "EnvironmentFile", "/etc/sysconfig/kops-configuration")
 	manifest.Set("Service", "EnvironmentFile", "/etc/environment")
 	manifest.Set("Service", "ExecStart", command)
-	manifest.Set("Service", "Type", "oneshot")
+	// Use Type=exec so kops-configuration.service does not hold systemd's boot
+	// transaction open while nodeup runs (which keeps ShowStatus writing
+	// synchronously to slow serial consoles during containerd/kubelet startup).
+	manifest.Set("Service", "Type", "exec")
 
 	manifest.Set("Install", "WantedBy", "multi-user.target")
 

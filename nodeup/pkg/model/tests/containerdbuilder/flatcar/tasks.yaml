@@ -63,8 +63,8 @@ onChangeExecute:
   - containerd.service
 - - systemctl
   - restart
+  - --no-block
   - kops-configuration.service
-  - '&'
 path: /etc/systemd/system/containerd.service.d/10-kops.conf
 type: file
 ---

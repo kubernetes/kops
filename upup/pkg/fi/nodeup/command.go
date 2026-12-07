@@ -382,8 +382,8 @@ func (c *NodeUpCommand) Run(out io.Writer) error {
 	options.InitDefaults()
 
 	// Return rather than exit, so that the retry loop in cmd/nodeup gets to run:
-	// kops-configuration.service is Type=oneshot, so a bootstrap that exits here is never
-	// retried and the node never joins the cluster.
+	// kops-configuration.service has no Restart= policy, so a bootstrap that exits here
+	// is never retried and the node never joins the cluster.
 	err = context.RunTasks(options)
 	if err != nil {
 		return fmt.Errorf("error running tasks: %w", err)

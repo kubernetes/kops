@@ -13,7 +13,7 @@ The logs on the control plane resides in`/var/log`. Assume the logs are there un
 
 ## Nodeup
 
-Nodeup is the process responsible for the initial provisioning of a node. It is a oneshot systemd service called `kops-configuration.service`. You can see the logs for this service running `journalctl -u kops-configuration.service`.
+Nodeup is the process responsible for the initial provisioning of a node. It runs as a systemd service called `kops-configuration.service`. You can see the logs for this service running `journalctl -u kops-configuration.service`.
 
 If it succeed, you should be able to see the following log entries:
 
