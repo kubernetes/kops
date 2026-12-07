@@ -106,8 +106,7 @@ func (b *AutoscalingGroupModelBuilder) buildInstanceTemplate(c *fi.CloudupModelB
 
 			Preemptible:          new(fi.ValueOf(ig.Spec.GCPProvisioningModel) == "SPOT"),
 			GCPProvisioningModel: ig.Spec.GCPProvisioningModel,
-
-			HasExternalIP: HasExternalIP,
+			HasExternalIP:        HasExternalIP,
 
 			Scopes: []string{
 				"compute-rw",
@@ -126,6 +125,9 @@ func (b *AutoscalingGroupModelBuilder) buildInstanceTemplate(c *fi.CloudupModelB
 		}
 		if volumeThroughput > 0 {
 			t.BootDiskThroughput = new(int64(volumeThroughput))
+		}
+		if fi.ValueOf(ig.Spec.NestedVirtualization) {
+			t.EnableNestedVirtualization = new(true)
 		}
 
 		if startupScript != nil {
