@@ -18,7 +18,15 @@ package gcetasks
 
 import (
 	"cmp"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+
+	gcemock "k8s.io/kops/cloudmock/gce"
+	"k8s.io/kops/upup/pkg/fi"
+	"k8s.io/kops/upup/pkg/fi/cloudup/gce"
+	"k8s.io/kops/upup/pkg/fi/cloudup/terraform"
 )
 
 func TestGuessMachineTypeInfo(t *testing.T) {
@@ -62,4 +70,116 @@ func TestGuessMachineTypeInfo(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestInstanceTemplateSubnetRegion(t *testing.T) {
+	newTemplate := func(subnetRegion *string) *InstanceTemplate {
+		return &InstanceTemplate{
+			Name:            new("nodes-east"),
+			NamePrefix:      new("nodes-east"),
+			Lifecycle:       fi.LifecycleSync,
+			Network:         &Network{Name: new("default")},
+			Subnet:          &Subnet{Name: new("sn-east"), Region: subnetRegion},
+			MachineType:     new("n4-standard-4"),
+			BootDiskImage:   new("ubuntu-os-cloud/ubuntu-2404-noble-amd64-v20240423"),
+			BootDiskSizeGB:  new(int64(64)),
+			BootDiskType:    new("hyperdisk-balanced"),
+			CanIPForward:    new(true),
+			HasExternalIP:   new(false),
+			Tags:            []string{"k8s-node"},
+			Scopes:          []string{"compute-rw"},
+			ServiceAccounts: []*ServiceAccount{{Email: new("default"), Shared: new(true)}},
+		}
+	}
+
+	t.Run("mapToGCE", func(t *testing.T) {
+		gotEast, err := newTemplate(new("us-east1")).mapToGCE("test-project", "us-central1")
+		if err != nil {
+			t.Fatalf("mapToGCE error: %v", err)
+		}
+		wantEast := "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-east1/subnetworks/sn-east"
+		if got := gotEast.Properties.NetworkInterfaces[0].Subnetwork; got != wantEast {
+			t.Errorf("Subnetwork = %q, want %q", got, wantEast)
+		}
+
+		gotFallback, err := newTemplate(nil).mapToGCE("test-project", "us-central1")
+		if err != nil {
+			t.Fatalf("mapToGCE error: %v", err)
+		}
+		wantFallback := "https://www.googleapis.com/compute/v1/projects/test-project/regions/us-central1/subnetworks/sn-east"
+		if got := gotFallback.Properties.NetworkInterfaces[0].Subnetwork; got != wantFallback {
+			t.Errorf("Subnetwork = %q, want %q", got, wantFallback)
+		}
+	})
+
+	t.Run("render_gce_and_find", func(t *testing.T) {
+		cloud := gcemock.InstallMockGCECloud("us-central1", "test-project-sr")
+		target := gce.NewGCEAPITarget(cloud)
+		tmpl := newTemplate(new("us-east1"))
+		if err := tmpl.RenderGCE(target, nil, tmpl, tmpl); err != nil {
+			t.Fatalf("RenderGCE error: %v", err)
+		}
+
+		ctx := &fi.CloudupContext{T: fi.CloudupSubContext{Cloud: cloud}}
+		found, err := newTemplate(new("us-east1")).Find(ctx)
+		if err != nil {
+			t.Fatalf("Find error: %v", err)
+		}
+		if found == nil || found.Subnet == nil || fi.ValueOf(found.Subnet.Region) != "us-east1" {
+			t.Fatalf("expected Find to return Subnet.Region=us-east1, got %+v", found)
+		}
+
+		notFound, err := newTemplate(new("us-central1")).Find(ctx)
+		if err != nil {
+			t.Fatalf("Find error: %v", err)
+		}
+		if notFound != nil {
+			t.Errorf("expected Find for primary region not to match secondary-region template")
+		}
+	})
+
+	t.Run("render_terraform", func(t *testing.T) {
+		renderHCL := func(subnetRegion *string) string {
+			t.Helper()
+			cloud := gcemock.InstallMockGCECloud("us-central1", "test-project-tf")
+			outDir := t.TempDir()
+			target := terraform.NewTerraformTarget(cloud, "test-project-tf", outDir, nil)
+			tmpl := newTemplate(subnetRegion)
+			if err := tmpl.RenderTerraform(target, nil, tmpl, tmpl); err != nil {
+				t.Fatalf("RenderTerraform error: %v", err)
+			}
+			if err := target.Finish(nil); err != nil {
+				t.Fatalf("Finish error: %v", err)
+			}
+			b, err := os.ReadFile(filepath.Join(outDir, "kubernetes.tf"))
+			if err != nil {
+				t.Fatalf("ReadFile error: %v", err)
+			}
+			return string(b)
+		}
+
+		extractTemplateBlock := func(hcl string) string {
+			t.Helper()
+			idx := strings.Index(hcl, `resource "google_compute_instance_template"`)
+			if idx == -1 {
+				t.Fatalf("missing google_compute_instance_template block in:\n%s", hcl)
+			}
+			return hcl[idx:]
+		}
+
+		hclEast := extractTemplateBlock(renderHCL(new("us-east1")))
+		if !strings.Contains(hclEast, `"us-east1"`) || !strings.Contains(hclEast, "region") {
+			t.Errorf("expected secondary-region template HCL to set region = us-east1, got:\n%s", hclEast)
+		}
+
+		hclPrimary := extractTemplateBlock(renderHCL(new("us-central1")))
+		if strings.Contains(hclPrimary, "region") {
+			t.Errorf("expected primary-region template HCL to omit region, got:\n%s", hclPrimary)
+		}
+
+		hclNil := extractTemplateBlock(renderHCL(nil))
+		if strings.Contains(hclNil, "region") {
+			t.Errorf("expected nil-region template HCL to omit region, got:\n%s", hclNil)
+		}
+	})
 }
