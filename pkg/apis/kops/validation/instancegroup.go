@@ -447,6 +447,10 @@ func CrossValidateInstanceGroup(g *kops.InstanceGroup, cluster *kops.Cluster, cl
 		}
 	}
 
+	if fi.ValueOf(g.Spec.NestedVirtualization) && cluster.GetCloudProvider() != kops.CloudProviderGCE {
+		allErrs = append(allErrs, field.Forbidden(field.NewPath("spec", "nestedVirtualization"), "nested virtualization is only supported on GCE"))
+	}
+
 	if cluster.GetCloudProvider() == kops.CloudProviderAzure && g.Spec.RootVolume != nil && g.Spec.RootVolume.Type != nil {
 		types := slices.Concat(azure.ManagedOSDiskTypes, azure.EphemeralOSDiskPlacements)
 		allErrs = append(allErrs, IsValidValue(field.NewPath("spec", "rootVolume", "type"), g.Spec.RootVolume.Type, types)...)
