@@ -19,6 +19,7 @@ package gce
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"cloud.google.com/go/storage"
 	"google.golang.org/api/cloudresourcemanager/v1"
@@ -41,6 +42,7 @@ import (
 type MockGCECloud struct {
 	project string
 	region  string
+	regions []string
 	labels  map[string]string
 
 	computeClient              *mockcompute.MockClient
@@ -168,6 +170,22 @@ func (c *MockGCECloud) GetApiIngressStatus(cluster *kops.Cluster) ([]fi.ApiIngre
 // Region implements GCECloud::Region
 func (c *MockGCECloud) Region() string {
 	return c.region
+}
+
+// Regions implements GCECloud::Regions
+func (c *MockGCECloud) Regions() []string {
+	if len(c.regions) > 0 {
+		return slices.Clone(c.regions)
+	}
+	return []string{c.region}
+}
+
+// WithRegions implements GCECloud::WithRegions
+func (c *MockGCECloud) WithRegions(regions []string) gce.GCECloud {
+	i := &MockGCECloud{}
+	*i = *c
+	i.regions = slices.Clone(regions)
+	return i
 }
 
 // Project implements GCECloud::Project
