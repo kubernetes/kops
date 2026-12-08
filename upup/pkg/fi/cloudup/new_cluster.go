@@ -582,6 +582,10 @@ func NewCluster(opt *NewClusterOptions, clientset simple.Clientset) (*NewCluster
 				if err != nil {
 					return nil, fmt.Errorf("unable to determine machine architecture for InstanceGroup %q: %v", instanceGroup.ObjectMeta.Name, err)
 				}
+				// No GCE cloud is built here, so the architecture comes from the machine type name.
+				if cluster.GetCloudProvider() == api.CloudProviderGCE {
+					architecture = gce.MachineTypeArchitecture(instanceGroup.Spec.MachineType)
+				}
 				instanceGroup.Spec.Image, err = defaultImage(cluster, channel, architecture)
 				if err != nil {
 					return nil, err
@@ -1793,6 +1797,8 @@ func MachineArchitecture(cloud fi.Cloud, machineType string) (architectures.Arch
 			}
 		}
 		return "", fmt.Errorf("unsupported architecture for instance type %q: %v", machineType, unsupported)
+	case api.CloudProviderGCE:
+		return gce.MachineTypeArchitecture(machineType), nil
 	default:
 		// No other clouds are known to support any other architectures at this time
 		return architectures.ArchitectureAmd64, nil

@@ -21,6 +21,7 @@ import (
 	"strings"
 	"testing"
 
+	gcemock "k8s.io/kops/cloudmock/gce"
 	kopsapi "k8s.io/kops/pkg/apis/kops"
 	"k8s.io/kops/upup/pkg/fi"
 	"k8s.io/kops/util/pkg/architectures"
@@ -380,6 +381,43 @@ func TestMachineArchitecture(t *testing.T) {
 			if arch != test.arch {
 				t.Errorf("actual architecture %q differs from expected architecture %q", arch, test.arch)
 				return
+			}
+		})
+	}
+}
+
+func TestMachineArchitectureGCE(t *testing.T) {
+	tests := []struct {
+		machineType string
+		arch        architectures.Architecture
+	}{
+		{
+			machineType: "",
+			arch:        architectures.ArchitectureAmd64,
+		},
+		{
+			machineType: "e2-medium",
+			arch:        architectures.ArchitectureAmd64,
+		},
+		{
+			machineType: "t2a-standard-4",
+			arch:        architectures.ArchitectureArm64,
+		},
+		{
+			machineType: "c4a-highmem-96-metal",
+			arch:        architectures.ArchitectureArm64,
+		},
+	}
+	for _, test := range tests {
+		t.Run(fmt.Sprintf("%s-%s", test.machineType, test.arch), func(t *testing.T) {
+			cloud := gcemock.InstallMockGCECloud("us-test1", "testproject")
+
+			arch, err := MachineArchitecture(cloud, test.machineType)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if arch != test.arch {
+				t.Errorf("actual architecture %q differs from expected architecture %q", arch, test.arch)
 			}
 		})
 	}
