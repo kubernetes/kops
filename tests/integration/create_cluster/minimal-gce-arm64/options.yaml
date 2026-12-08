@@ -1,0 +1,9 @@
+CloudProvider: gce
+ClusterName: minimal.example.com
+KubernetesVersion: v1.32.0
+Networking: cni
+NodeSizes:
+- t2a-standard-4
+Project: testproject
+Zones:
+- us-test1-a
