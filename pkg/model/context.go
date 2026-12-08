@@ -428,3 +428,13 @@ func (b *KopsModelContext) NetworkingIsCalico() bool {
 func (b *KopsModelContext) NetworkingIsCilium() bool {
 	return b.Cluster.Spec.Networking.Cilium != nil
 }
+
+// NetworkingIsFlannel returns true if we are using flannel networking
+func (b *KopsModelContext) NetworkingIsFlannel() bool {
+	return b.Cluster.Spec.Networking.Flannel != nil
+}
+
+// NetworkingIsKubeRouter returns true if we are using kube-router networking
+func (b *KopsModelContext) NetworkingIsKubeRouter() bool {
+	return b.Cluster.Spec.Networking.KubeRouter != nil
+}

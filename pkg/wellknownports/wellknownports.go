@@ -115,6 +115,12 @@ const (
 	// VxlanUDP is the port used by VXLAN tunneling over UDP
 	VxlanUDP = 8472
 
+	// GeneveUDP is the port used by Geneve tunneling over UDP
+	GeneveUDP = 6081
+
+	// FlannelUDP is the port used by the Flannel udp backend
+	FlannelUDP = 8285
+
 	// AWSLBCMetricsPort is reserved for the AWS Load Balancer Controller's metrics.
 	AWSLBCMetricsPort = 9442
 
