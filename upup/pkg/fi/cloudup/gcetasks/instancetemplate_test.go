@@ -44,10 +44,7 @@ func TestGuessMachineTypeInfo(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(cmp.Or(tc.machineType, "empty"), func(t *testing.T) {
-			info, err := guessMachineTypeInfo(tc.machineType)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			info := guessMachineTypeInfo(tc.machineType)
 			if info.SupportsMigration != tc.supportsMigration {
 				t.Errorf("SupportsMigration = %v, want %v", info.SupportsMigration, tc.supportsMigration)
 			}

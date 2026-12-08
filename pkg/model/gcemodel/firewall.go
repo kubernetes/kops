@@ -184,39 +184,35 @@ func (b *FirewallModelBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 		c.AddTask(t)
 	}
 
-	if b.NetworkingIsIPAlias() || b.NetworkingIsGCERoutes() {
-		if b.IsIPv6Only() {
-			// We can use tags for IPv6, and this is covered by prior rules
-		} else {
-			// When using IP alias or custom routes, SourceTags for identifying traffic don't work, and we must recognize by CIDR
-
-			if b.Cluster.Spec.Networking.PodCIDR == "" {
-				return fmt.Errorf("expected PodCIDR to be set for IPAlias / kubenet")
-			}
-
-			network, err := b.LinkToNetwork()
-			if err != nil {
-				return err
-			}
-			b.AddFirewallRulesTasks(c, "pod-cidrs-to-node", &gcetasks.FirewallRule{
-				Lifecycle:    b.Lifecycle,
-				Network:      network,
-				SourceRanges: sets.New(b.Cluster.Spec.Networking.PodCIDR),
-				TargetTags:   sets.New(b.GCETagForRole(kops.InstanceGroupRoleNode)),
-				Allowed:      sets.New(allProtocols...),
-			})
-
-			// Source tags cannot match pod-sourced traffic, so without this rule pods cannot
-			// reach pods hosted on control plane nodes. Grant the same restricted access as
-			// nodes so host ports such as etcd stay protected.
-			b.AddFirewallRulesTasks(c, "pod-cidrs-to-master", &gcetasks.FirewallRule{
-				Lifecycle:    b.Lifecycle,
-				Network:      network,
-				SourceRanges: sets.New(b.Cluster.Spec.Networking.PodCIDR),
-				TargetTags:   sets.New(b.GCETagsForAPIServerTargets()...).Insert(b.GCETagForRole("Master")),
-				Allowed:      sets.New(nodeToMasterAllowed...),
-			})
+	if (b.NetworkingIsIPAlias() || b.NetworkingIsGCERoutes()) && !b.IsIPv6Only() {
+		// When using IP alias or custom routes on IPv4, SourceTags for identifying traffic don't work, and we must recognize by CIDR.
+		// For IPv6 we can use tags, which is covered by prior rules.
+		if b.Cluster.Spec.Networking.PodCIDR == "" {
+			return fmt.Errorf("expected PodCIDR to be set for IPAlias / kubenet")
 		}
+
+		network, err := b.LinkToNetwork()
+		if err != nil {
+			return err
+		}
+		b.AddFirewallRulesTasks(c, "pod-cidrs-to-node", &gcetasks.FirewallRule{
+			Lifecycle:    b.Lifecycle,
+			Network:      network,
+			SourceRanges: sets.New(b.Cluster.Spec.Networking.PodCIDR),
+			TargetTags:   sets.New(b.GCETagForRole(kops.InstanceGroupRoleNode)),
+			Allowed:      sets.New(allProtocols...),
+		})
+
+		// Source tags cannot match pod-sourced traffic, so without this rule pods cannot
+		// reach pods hosted on control plane nodes. Grant the same restricted access as
+		// nodes so host ports such as etcd stay protected.
+		b.AddFirewallRulesTasks(c, "pod-cidrs-to-master", &gcetasks.FirewallRule{
+			Lifecycle:    b.Lifecycle,
+			Network:      network,
+			SourceRanges: sets.New(b.Cluster.Spec.Networking.PodCIDR),
+			TargetTags:   sets.New(b.GCETagsForAPIServerTargets()...).Insert(b.GCETagForRole("Master")),
+			Allowed:      sets.New(nodeToMasterAllowed...),
+		})
 	}
 
 	return nil

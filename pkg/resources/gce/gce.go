@@ -127,11 +127,6 @@ func ListResourcesGCE(gceCloud gce.GCECloud, clusterInfo resources.ClusterInfo) 
 		}
 	}
 
-	for k, t := range allResources {
-		if t.Done {
-			delete(allResources, k)
-		}
-	}
 	return allResources, nil
 }
 
@@ -300,19 +295,7 @@ func (d *clusterDiscoveryGCE) findGCEDisks() ([]*compute.Disk, error) {
 
 	for _, list := range diskLists {
 		for _, d := range list.Disks {
-			match := false
-			for k, v := range d.Labels {
-				if k == clusterLabel.Key {
-					if v == clusterLabel.Value {
-						match = true
-					} else {
-						match = false
-						break
-					}
-				}
-			}
-
-			if !match {
+			if d.Labels[clusterLabel.Key] != clusterLabel.Value {
 				continue
 			}
 
@@ -537,20 +520,14 @@ nextFirewallRule:
 		// We consider only firewall rules that target our cluster tags, which include the cluster name or hash
 		tagPrefix := gce.SafeClusterName(d.clusterName) + "-"
 		clusterNameHash := truncate.HashString(gce.SafeClusterName(d.clusterName), 6)
-		if len(firewallRule.TargetTags) != 0 {
-			tagMatchCount := 0
-			for _, target := range firewallRule.TargetTags {
-				if strings.HasPrefix(target, tagPrefix) || strings.Contains(target, clusterNameHash) {
-					tagMatchCount++
-				}
-			}
-			if len(firewallRule.TargetTags) != tagMatchCount {
-				continue nextFirewallRule
-			}
-		}
 		// We don't have any rules that match only on source tags, but if we did we could check them here
 		if len(firewallRule.TargetTags) == 0 {
 			continue nextFirewallRule
+		}
+		for _, target := range firewallRule.TargetTags {
+			if !strings.HasPrefix(target, tagPrefix) && !strings.Contains(target, clusterNameHash) {
+				continue nextFirewallRule
+			}
 		}
 
 		firewallRuleResource := &resources.Resource{

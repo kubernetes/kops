@@ -119,21 +119,12 @@ func (b *StorageAclBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 		return nil
 	}
 
-	type serviceAccountRole struct {
-		ServiceAccount *gcetasks.ServiceAccount
-		Role           kops.InstanceGroupRole
-	}
-	serviceAccountRoles := make(map[serviceAccountRole]bool)
 	serviceAccountEmails := sets.NewString()
 
 	for _, ig := range b.InstanceGroups {
 		serviceAccount := b.LinkToServiceAccount(ig)
-		serviceAccountRoles[serviceAccountRole{ServiceAccount: serviceAccount, Role: ig.Spec.Role}] = true
-	}
-
-	for serviceAccountRole := range serviceAccountRoles {
-		role := serviceAccountRole.Role
-		email := *serviceAccountRole.ServiceAccount.Email
+		role := ig.Spec.Role
+		email := *serviceAccount.Email
 
 		if serviceAccountEmails.Has(email) {
 			continue
@@ -172,7 +163,7 @@ func (b *StorageAclBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 				Name:                 new("objectadmin-" + bucket + "-serviceaccount-" + nameForTask),
 				Lifecycle:            b.Lifecycle,
 				Bucket:               new(bucket),
-				MemberServiceAccount: serviceAccountRole.ServiceAccount,
+				MemberServiceAccount: serviceAccount,
 				Role:                 new("roles/storage.objectAdmin"),
 			})
 		}
@@ -208,7 +199,7 @@ func (b *StorageAclBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 				Name:                 new("objectviewer-" + bucket + "-serviceaccount-" + nameForTask),
 				Lifecycle:            b.Lifecycle,
 				Bucket:               new(bucket),
-				MemberServiceAccount: serviceAccountRole.ServiceAccount,
+				MemberServiceAccount: serviceAccount,
 				Role:                 new("roles/storage.objectViewer"),
 			})
 		}

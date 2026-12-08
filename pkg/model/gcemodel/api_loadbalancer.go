@@ -359,7 +359,7 @@ func (b *APILoadBalancerBuilder) createEtcdInternalLB(c *fi.CloudupModelBuilderC
 	bs := &gcetasks.BackendService{
 		Name:                  new(b.NameForBackendService("etcd")),
 		Protocol:              new("TCP"),
-		HealthChecks:          []*gcetasks.HealthCheck{main_hc /*event_hc,*/},
+		HealthChecks:          []*gcetasks.HealthCheck{main_hc},
 		Lifecycle:             b.Lifecycle,
 		LoadBalancingScheme:   new("INTERNAL"),
 		InstanceGroupManagers: etcdIGMs,
@@ -416,10 +416,6 @@ func (b *APILoadBalancerBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 	}
 
 	lbSpec := b.Cluster.Spec.API.LoadBalancer
-	if lbSpec == nil {
-		// Skipping API LB creation; not requested in Spec
-		return nil
-	}
 
 	switch lbSpec.Type {
 	case kops.LoadBalancerTypePublic:

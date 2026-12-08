@@ -48,11 +48,6 @@ func (b *ServiceAccountsBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 	doneEmails := make(map[string]bool)
 	for _, ig := range b.InstanceGroups {
 		link := b.LinkToServiceAccount(ig)
-		if fi.ValueOf(link.Shared) {
-			c.EnsureTask(link)
-			continue
-		}
-
 		if doneEmails[*link.Email] {
 			continue
 		}
@@ -82,15 +77,13 @@ func (b *ServiceAccountsBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 			role = kops.InstanceGroupRoleControlPlane
 		}
 
-		if err := b.addInstanceGroupServiceAccountPermissions(c, serviceAccount, role); err != nil {
-			return err
-		}
+		b.addInstanceGroupServiceAccountPermissions(c, serviceAccount, role)
 	}
 
 	return nil
 }
 
-func (b *ServiceAccountsBuilder) addInstanceGroupServiceAccountPermissions(c *fi.CloudupModelBuilderContext, serviceAccount *gcetasks.ServiceAccount, role kops.InstanceGroupRole) error {
+func (b *ServiceAccountsBuilder) addInstanceGroupServiceAccountPermissions(c *fi.CloudupModelBuilderContext, serviceAccount *gcetasks.ServiceAccount, role kops.InstanceGroupRole) {
 
 	// Ideally we would use a custom role here, but the deletion of a custom role takes 7 days,
 	// which means we can't easily recycle cluster names.
@@ -107,9 +100,5 @@ func (b *ServiceAccountsBuilder) addInstanceGroupServiceAccountPermissions(c *fi
 			MemberServiceAccount: serviceAccount,
 			Role:                 new("roles/container.serviceAgent"),
 		})
-
-	case kops.InstanceGroupRoleNode:
-		// Worker nodes need no project-level role.
 	}
-	return nil
 }
