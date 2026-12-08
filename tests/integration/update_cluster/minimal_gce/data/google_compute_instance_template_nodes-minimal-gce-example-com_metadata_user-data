@@ -104,6 +104,12 @@ function download-release() {
 
 /bin/systemd-machine-id-setup || echo "== Failed to initialize the machine ID; ensure machine-id configured =="
 
+# Keep only kernel messages and daemon warnings on the serial console.
+if grep -qs '^daemon,kern\.\*[[:space:]]*/dev/console' /etc/rsyslog.d/90-google.conf; then
+  sed -i 's|^daemon,kern\.\*\([[:space:]]*/dev/console\)|kern.*;daemon.warning\1|' /etc/rsyslog.d/90-google.conf
+  systemctl try-restart rsyslog.service || echo "== Failed to restart rsyslog =="
+fi
+
 echo "== nodeup node config starting =="
 ensure-install-dir
 

@@ -219,7 +219,7 @@ function download-release() {
   # to use the new machine-id
   systemctl restart systemd-journald
 {{- end }}
-
+{{ NarrowConsoleLogging }}
 echo "== nodeup node config starting =="
 ensure-install-dir
 
@@ -370,6 +370,8 @@ func (b *NodeUpScript) Build() (fi.Resource, error) {
 			return b.SetSysctls
 		},
 
+		"NarrowConsoleLogging": b.narrowConsoleLogging,
+
 		"ProxyEnv":             b.ProxyEnv,
 		"EnvironmentVariables": b.EnvironmentVariables,
 
@@ -380,6 +382,23 @@ func (b *NodeUpScript) Build() (fi.Resource, error) {
 	}
 
 	return newTemplateResource("nodeup", nodeUpTemplate, functions, nil)
+}
+
+// narrowConsoleLogging returns the commands that keep info-level daemon logs off the GCE serial
+// console. GCE images forward all daemon and kernel logs to the console, a 115200 bps UART, and
+// systemd blocks on it behind the output of nodeup, containerd and kubelet when it writes unit
+// status. Kernel messages and daemon warnings stay on the console.
+func (b *NodeUpScript) narrowConsoleLogging() string {
+	if b.CloudProvider != string(kops.CloudProviderGCE) {
+		return ""
+	}
+	return `
+# Keep only kernel messages and daemon warnings on the serial console.
+if grep -qs '^daemon,kern\.\*[[:space:]]*/dev/console' /etc/rsyslog.d/90-google.conf; then
+  sed -i 's|^daemon,kern\.\*\([[:space:]]*/dev/console\)|kern.*;daemon.warning\1|' /etc/rsyslog.d/90-google.conf
+  systemctl try-restart rsyslog.service || echo "== Failed to restart rsyslog =="
+fi
+`
 }
 
 // useGCSDownload reports whether nodeup is downloaded from a GCS bucket, which has to be done
