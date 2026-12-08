@@ -600,6 +600,7 @@ func (b *KubeletBuilder) buildSystemdService() *nodetasks.Service {
 	// CPU stats need no such opt-in on cgroup v2; systemd 258 dropped CPUAccounting=
 	// and later versions log a warning if the option is present.
 	manifest.Set("Service", "MemoryAccounting", "true")
+	manifest.Set("Service", "SyslogFacility", "local0")
 
 	manifest.Set("Install", "WantedBy", "multi-user.target")
 

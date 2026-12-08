@@ -379,6 +379,7 @@ definition: |
   LimitNOFILE=1048576
   TasksMax=infinity
   OOMScoreAdjust=-999
+  SyslogFacility=local0
 
   [Install]
   WantedBy=multi-user.target

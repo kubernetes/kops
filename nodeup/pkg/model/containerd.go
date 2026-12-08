@@ -213,6 +213,7 @@ func (b *ContainerdBuilder) buildSystemdService(containerdVersion semver.Version
 
 	// make killing of processes of this unit under memory pressure very unlikely
 	manifest.Set("Service", "OOMScoreAdjust", "-999")
+	manifest.Set("Service", "SyslogFacility", "local0")
 
 	manifest.Set("Install", "WantedBy", "multi-user.target")
 

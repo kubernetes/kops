@@ -90,6 +90,7 @@ definition: |
   KillMode=process
   User=root
   MemoryAccounting=true
+  SyslogFacility=local0
 
   [Install]
   WantedBy=multi-user.target

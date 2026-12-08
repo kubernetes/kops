@@ -143,6 +143,7 @@ func (i *Installation) buildSystemdJob() *nodetasks.InstallService {
 	manifest.Set("Service", "EnvironmentFile", "/etc/environment")
 	manifest.Set("Service", "ExecStart", command)
 	manifest.Set("Service", "Type", "oneshot")
+	manifest.Set("Service", "SyslogFacility", "local0")
 
 	manifest.Set("Install", "WantedBy", "multi-user.target")
 
