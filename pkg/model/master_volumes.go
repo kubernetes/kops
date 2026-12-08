@@ -387,11 +387,6 @@ func (b *MasterVolumeBuilder) addAzureVolume(
 		"kubernetes.io_cluster_" + b.Cluster.ObjectMeta.Name: new("owned"),
 	}
 
-	// Apply all user defined labels on the volumes.
-	for k, v := range b.Cluster.Spec.CloudLabels {
-		tags[k] = new(v)
-	}
-
 	zoneNumber, err := azure.ZoneToAvailabilityZoneNumber(zone)
 	if err != nil {
 		return err

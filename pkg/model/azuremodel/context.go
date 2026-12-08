@@ -97,9 +97,7 @@ func (c *AzureModelContext) LinkToApplicationSecurityGroupNodes() *azuretasks.Ap
 	return &azuretasks.ApplicationSecurityGroup{Name: new(c.NameForApplicationSecurityGroupNodes())}
 }
 
-// CloudTagsForInstanceGroup computes the tags to apply to instances in the specified InstanceGroup
-// Mostly copied from pkg/model/context.go, but "/" in tag keys are replaced with "_" as Azure
-// doesn't allow "/" in tag keys.
+// CloudTagsForInstanceGroup returns the tags for the VM Scale Set of the specified InstanceGroup.
 func (c *AzureModelContext) CloudTagsForInstanceGroup(ig *kops.InstanceGroup) map[string]*string {
 	const (
 		clusterNodeTemplateLabel = "k8s.io_cluster_node-template_label_"
@@ -109,16 +107,9 @@ func (c *AzureModelContext) CloudTagsForInstanceGroup(ig *kops.InstanceGroup) ma
 		clusterAutoscalerNodeTemplateTaint = "k8s.io_cluster-autoscaler_node-template_taint_"
 	)
 
-	labels := make(map[string]string)
-	// Apply any user-specified global labels first so they can be overridden by IG-specific labels.
-	for k, v := range c.Cluster.Spec.CloudLabels {
-		labels[k] = v
-	}
-
-	// Apply any user-specified labels.
-	for k, v := range ig.Spec.CloudLabels {
-		labels[k] = v
-	}
+	// Apply the user-specified labels, with the IG labels overriding the cluster labels. The generated
+	// tags below override a user-specified label with the same name.
+	labels := azure.CloudLabelsToTags(c.Cluster.Spec.CloudLabels, ig.Spec.CloudLabels)
 
 	// Apply labels for cluster node labels.
 	i := 0
@@ -138,15 +129,7 @@ func (c *AzureModelContext) CloudTagsForInstanceGroup(ig *kops.InstanceGroup) ma
 			continue
 		}
 		key := strings.ReplaceAll(strings.ReplaceAll(taint["key"], "_", "~2"), "/", "_")
-		tagName := clusterAutoscalerNodeTemplateTaint + key
-		// A user-specified label gets the same tag name once its "/" are replaced below.
-		// Remove it so that the generated tag wins.
-		for k := range labels {
-			if strings.ReplaceAll(k, "/", "_") == tagName {
-				delete(labels, k)
-			}
-		}
-		labels[tagName] = taint["value"] + ":" + taint["effect"]
+		labels[clusterAutoscalerNodeTemplateTaint+key] = taint["value"] + ":" + taint["effect"]
 	}
 
 	// The system tags take priority because the cluster likely breaks without them...
@@ -155,13 +138,15 @@ func (c *AzureModelContext) CloudTagsForInstanceGroup(ig *kops.InstanceGroup) ma
 		labels[azure.TagNameRolePrefix+"master"] = "1"
 	}
 
-	// Set the tag used by kops-controller to identify the instance group to which the VM ScaleSet belongs.
+	// Set the tag used by kops-controller to identify the instance group of the VM Scale Set.
 	labels[nodeidentityazure.InstanceGroupNameTag] = ig.Name
 
-	// Replace all "/" with "_" as "/" is not an allowed key character in Azure.
+	// Set the tag used to identify the resources of the cluster.
+	labels[azure.TagClusterName] = c.ClusterName()
+
 	m := make(map[string]*string)
 	for k, v := range labels {
-		m[strings.ReplaceAll(k, "/", "_")] = new(v)
+		m[k] = new(v)
 	}
 	return m
 }

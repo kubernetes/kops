@@ -18,6 +18,7 @@ package azure
 
 import (
 	"fmt"
+	"reflect"
 	"testing"
 )
 
@@ -100,5 +101,19 @@ func TestZoneToAvailabilityZoneNumber(t *testing.T) {
 				t.Errorf("expected %s but got %s", tc.azNumber, azNum)
 			}
 		})
+	}
+}
+
+func TestCloudLabelsToTags(t *testing.T) {
+	actual := CloudLabelsToTags(
+		map[string]string{"team/name": "first", "owner": "first"},
+		map[string]string{"team_name": "second"},
+	)
+	expected := map[string]string{
+		"team_name": "second",
+		"owner":     "first",
+	}
+	if !reflect.DeepEqual(actual, expected) {
+		t.Errorf("expected tags %v, but got %v", expected, actual)
 	}
 }
