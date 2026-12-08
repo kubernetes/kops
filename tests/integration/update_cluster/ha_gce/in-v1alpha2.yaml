@@ -140,7 +140,7 @@ spec:
   subnets:
   - us-test1
   taints:
-  - a=b:c
+  - a=b:NoSchedule
   zones:
   - us-test1-a
   - us-test1-b

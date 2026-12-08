@@ -29,15 +29,18 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	contentvalidation "k8s.io/apimachinery/pkg/api/validate/content"
 	apivalidation "k8s.io/apimachinery/pkg/api/validation"
 	"k8s.io/apimachinery/pkg/util/sets"
+	utilvalidation "k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
 	"k8s.io/kops/pkg/apis/kops"
 	"k8s.io/kops/pkg/apis/kops/util"
 	"k8s.io/kops/pkg/featureflag"
+	"k8s.io/kops/pkg/nodelabels"
 	"k8s.io/kops/upup/pkg/fi"
 	"k8s.io/kops/upup/pkg/fi/cloudup/awsup"
 	"k8s.io/kops/upup/pkg/fi/cloudup/azure"
@@ -102,6 +105,7 @@ func ValidateInstanceGroup(g *kops.InstanceGroup, cloud fi.Cloud, strict bool) f
 		if g.Spec.Kubelet.Packages != nil {
 			allErrs = append(allErrs, validateKubeletPackagesConfig(g.Spec.Kubelet.Packages, field.NewPath("spec", "kubelet", "packages"))...)
 		}
+		allErrs = append(allErrs, validateTaints(g.Spec.Kubelet.Taints, field.NewPath("spec", "kubelet", "taints"))...)
 	}
 
 	if strict && g.Spec.Image == "" {
@@ -217,14 +221,128 @@ func ValidateInstanceGroup(g *kops.InstanceGroup, cloud fi.Cloud, strict bool) f
 	taintKeys := sets.NewString()
 	for i, taint := range g.Spec.Taints {
 		path := field.NewPath("spec", "taints").Index(i)
-		_, err := util.ParseTaint(taint)
-		if err != nil {
-			allErrs = append(allErrs, field.Invalid(path, taint, "invalid taint value"))
-		}
+		allErrs = append(allErrs, validateTaint(taint, path)...)
 		if taintKeys.Has(taint) {
 			allErrs = append(allErrs, field.Duplicate(path, taint))
 		} else {
 			taintKeys.Insert(taint)
+		}
+	}
+
+	return allErrs
+}
+
+func validateTaints(taints []string, fldPath *field.Path) field.ErrorList {
+	allErrs := field.ErrorList{}
+	for i, taint := range taints {
+		allErrs = append(allErrs, validateTaint(taint, fldPath.Index(i))...)
+	}
+	return allErrs
+}
+
+// validateTaint checks a "key=value:Effect" or "key:Effect" taint. The kubelet does not start with
+// an invalid key, value or effect, and the API server refuses a node whose taint has no effect.
+func validateTaint(taint string, fldPath *field.Path) field.ErrorList {
+	allErrs := field.ErrorList{}
+
+	parsed, err := util.ParseTaint(taint)
+	if err != nil {
+		return append(allErrs, field.Invalid(fldPath, taint, "taint must be of the form key=value:Effect or key:Effect"))
+	}
+
+	effects := []string{
+		string(corev1.TaintEffectNoSchedule),
+		string(corev1.TaintEffectPreferNoSchedule),
+		string(corev1.TaintEffectNoExecute),
+	}
+	effect := parsed["effect"]
+	if effect == "" {
+		// With no ":", the whole string is parsed as the key, so the key and value are not checked.
+		return append(allErrs, field.Invalid(fldPath, taint, fmt.Sprintf("taint has no effect: it must be of the form key=value:Effect or key:Effect, where Effect is one of %s", strings.Join(effects, ", "))))
+	}
+	if !slices.Contains(effects, effect) {
+		allErrs = append(allErrs, field.Invalid(fldPath, taint, fmt.Sprintf("unknown taint effect %q: it must be one of %s", effect, strings.Join(effects, ", "))))
+	}
+
+	if msgs := utilvalidation.IsQualifiedName(parsed["key"]); len(msgs) > 0 {
+		allErrs = append(allErrs, field.Invalid(fldPath, taint, fmt.Sprintf("invalid taint key %q: %s", parsed["key"], strings.Join(msgs, "; "))))
+	}
+	if msgs := utilvalidation.IsValidLabelValue(parsed["value"]); len(msgs) > 0 {
+		allErrs = append(allErrs, field.Invalid(fldPath, taint, fmt.Sprintf("invalid taint value %q: %s", parsed["value"], strings.Join(msgs, "; "))))
+	}
+
+	return allErrs
+}
+
+// validateNodeTaints checks that the node taints of the instance group are unique by key and
+// effect. The API server refuses a node that has two taints with the same key and effect, also when
+// their values are different.
+func validateNodeTaints(g *kops.InstanceGroup, cluster *kops.Cluster) field.ErrorList {
+	allErrs := field.ErrorList{}
+
+	type taintSource struct {
+		description string
+		fldPath     *field.Path
+		taints      []string
+	}
+	sources := []taintSource{{
+		description: "the taints that kOps adds to the instance group",
+		taints:      nodelabels.BuildMandatoryTaints(g),
+	}}
+	if g.IsControlPlane() && cluster.Spec.ControlPlaneKubelet != nil {
+		sources = append(sources, taintSource{
+			description: "spec.controlPlaneKubelet.taints of the cluster",
+			fldPath:     field.NewPath("spec", "controlPlaneKubelet", "taints"),
+			taints:      cluster.Spec.ControlPlaneKubelet.Taints,
+		})
+	}
+	if cluster.Spec.Kubelet != nil {
+		sources = append(sources, taintSource{
+			description: "spec.kubelet.taints of the cluster",
+			fldPath:     field.NewPath("spec", "kubelet", "taints"),
+			taints:      cluster.Spec.Kubelet.Taints,
+		})
+	}
+	sources = append(sources, taintSource{
+		description: "spec.taints of the instance group",
+		fldPath:     field.NewPath("spec", "taints"),
+		taints:      g.Spec.Taints,
+	})
+	if g.Spec.Kubelet != nil {
+		sources = append(sources, taintSource{
+			description: "spec.kubelet.taints of the instance group",
+			fldPath:     field.NewPath("spec", "kubelet", "taints"),
+			taints:      g.Spec.Kubelet.Taints,
+		})
+	}
+
+	type seenTaint struct {
+		taint       string
+		description string
+	}
+	seen := make(map[string]seenTaint)
+	for _, source := range sources {
+		for i, taint := range source.taints {
+			parsed, err := util.ParseTaint(taint)
+			if err != nil || parsed["effect"] == "" {
+				// validateTaint reports the taints that are not valid.
+				continue
+			}
+
+			keyAndEffect := parsed["key"] + ":" + parsed["effect"]
+			first, found := seen[keyAndEffect]
+			if !found {
+				seen[keyAndEffect] = seenTaint{taint: taint, description: source.description}
+				continue
+			}
+			if first.taint == taint {
+				// The node gets a taint only once when the same taint is in more than one list.
+				continue
+			}
+
+			duplicate := field.Duplicate(source.fldPath.Index(i), taint)
+			duplicate.Detail = fmt.Sprintf("taint has the same key and effect as %q in %s; a node cannot have two taints with the same key and effect", first.taint, first.description)
+			allErrs = append(allErrs, duplicate)
 		}
 	}
 
@@ -287,6 +405,8 @@ func instanceManager(g *kops.InstanceGroup) kops.InstanceManager {
 // It calls ValidateInstanceGroup, so all that validation is included.
 func CrossValidateInstanceGroup(g *kops.InstanceGroup, cluster *kops.Cluster, cloud fi.Cloud, strict bool) field.ErrorList {
 	allErrs := ValidateInstanceGroup(g, cloud, strict)
+
+	allErrs = append(allErrs, validateNodeTaints(g, cluster)...)
 
 	if g.Spec.Role.HasControlPlane() {
 		allErrs = append(allErrs, ValidateControlPlaneInstanceGroup(g, cluster)...)

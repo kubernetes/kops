@@ -1037,12 +1037,26 @@ func TestIGCloudLabelIsIGName(t *testing.T) {
 
 func TestValidTaints(t *testing.T) {
 	grid := []struct {
-		taints   []string
-		expected []string
+		taints        []string
+		kubeletTaints []string
+		expected      []string
 	}{
 		{
 			taints: []string{
 				"nvidia.com/gpu:NoSchedule",
+			},
+		},
+		{
+			taints: []string{
+				"dedicated=gpu:NoSchedule",
+				"dedicated=gpu:PreferNoSchedule",
+				"dedicated=gpu:NoExecute",
+			},
+		},
+		{
+			// An empty value with "=" is valid.
+			taints: []string{
+				"node-role.kubernetes.io/control-plane=:NoSchedule",
 			},
 		},
 		{
@@ -1058,14 +1072,249 @@ func TestValidTaints(t *testing.T) {
 			},
 			expected: []string{"Duplicate value::spec.taints[1]"},
 		},
+		{
+			taints: []string{
+				"dedicated=gpu",
+			},
+			expected: []string{"Invalid value::spec.taints[0]"},
+		},
+		{
+			taints: []string{
+				"dedicated",
+			},
+			expected: []string{"Invalid value::spec.taints[0]"},
+		},
+		{
+			taints: []string{
+				"dedicated=gpu:",
+			},
+			expected: []string{"Invalid value::spec.taints[0]"},
+		},
+		{
+			taints: []string{
+				"dedicated=gpu:NoSchedule",
+				"dedicated=gpu:Unknown",
+			},
+			expected: []string{"Invalid value::spec.taints[1]"},
+		},
+		{
+			taints: []string{
+				"dedicated=gpu:noschedule",
+			},
+			expected: []string{"Invalid value::spec.taints[0]"},
+		},
+		{
+			taints: []string{
+				"not a key=gpu:NoSchedule",
+			},
+			expected: []string{"Invalid value::spec.taints[0]"},
+		},
+		{
+			taints: []string{
+				"=gpu:NoSchedule",
+			},
+			expected: []string{"Invalid value::spec.taints[0]"},
+		},
+		{
+			taints: []string{
+				"dedicated=not a value:NoSchedule",
+			},
+			expected: []string{"Invalid value::spec.taints[0]"},
+		},
+		{
+			taints: []string{
+				"dedicated=gpu=cpu:NoSchedule",
+			},
+			expected: []string{"Invalid value::spec.taints[0]"},
+		},
+		{
+			kubeletTaints: []string{
+				"dedicated:NoSchedule",
+				"dedicated=gpu:NoExecute",
+			},
+		},
+		{
+			kubeletTaints: []string{
+				"dedicated=gpu:NoSchedule",
+				"dedicated=gpu",
+				"dedicated",
+				"dedicated=gpu:Unknown",
+			},
+			expected: []string{
+				"Invalid value::spec.kubelet.taints[1]",
+				"Invalid value::spec.kubelet.taints[2]",
+				"Invalid value::spec.kubelet.taints[3]",
+			},
+		},
 	}
 
 	for _, g := range grid {
 		ig := createMinimalInstanceGroup()
 
 		ig.Spec.Taints = g.taints
+		if g.kubeletTaints != nil {
+			ig.Spec.Kubelet = &kops.KubeletConfigSpec{Taints: g.kubeletTaints}
+		}
 		errs := ValidateInstanceGroup(ig, nil, true)
-		testErrors(t, g.taints, errs, g.expected)
+		if len(errs) != len(g.expected) {
+			t.Errorf("expected %d errors from %q and %q, got %d: %v", len(g.expected), g.taints, g.kubeletTaints, len(errs), errs)
+		}
+		testErrors(t, append(g.taints, g.kubeletTaints...), errs, g.expected)
+	}
+}
+
+func TestCrossValidateNodeTaints(t *testing.T) {
+	const controlPlaneTaint = "node-role.kubernetes.io/control-plane"
+	grid := []struct {
+		label                     string
+		role                      kops.InstanceGroupRole
+		manager                   kops.InstanceManager
+		taints                    []string
+		kubeletTaints             []string
+		clusterTaints             []string
+		clusterControlPlaneTaints []string
+		expected                  []string
+	}{
+		{
+			label:  "same key, different effects",
+			taints: []string{"a=1:NoSchedule", "a=1:NoExecute", "a=2:PreferNoSchedule"},
+		},
+		{
+			label:    "same key and effect, different values",
+			taints:   []string{"a=1:NoSchedule", "a=2:NoSchedule"},
+			expected: []string{"Duplicate value::spec.taints[1]"},
+		},
+		{
+			label:    "same key and effect, two forms of the empty value",
+			taints:   []string{"a:NoSchedule", "a=:NoSchedule"},
+			expected: []string{"Duplicate value::spec.taints[1]"},
+		},
+		{
+			label:         "same taint in the instance group and its kubelet",
+			taints:        []string{"a=1:NoSchedule"},
+			kubeletTaints: []string{"a=1:NoSchedule", "a=1:NoSchedule"},
+		},
+		{
+			label:         "instance group and its kubelet",
+			taints:        []string{"a=1:NoSchedule"},
+			kubeletTaints: []string{"b=1:NoSchedule", "a=2:NoSchedule"},
+			expected:      []string{"Duplicate value::spec.kubelet.taints[1]"},
+		},
+		{
+			label:         "same taint in the instance group and the cluster",
+			taints:        []string{"a=1:NoSchedule"},
+			clusterTaints: []string{"a=1:NoSchedule"},
+		},
+		{
+			label:         "instance group and cluster kubelet",
+			taints:        []string{"a=1:NoSchedule"},
+			clusterTaints: []string{"a=2:NoSchedule"},
+			expected:      []string{"Duplicate value::spec.taints[0]"},
+		},
+		{
+			label:         "instance group kubelet and cluster kubelet",
+			kubeletTaints: []string{"a=1:NoSchedule"},
+			clusterTaints: []string{"a=2:NoSchedule"},
+			expected:      []string{"Duplicate value::spec.kubelet.taints[0]"},
+		},
+		{
+			label:                     "cluster control-plane kubelet does not apply to a node group",
+			taints:                    []string{"a=1:NoSchedule"},
+			clusterControlPlaneTaints: []string{"a=2:NoSchedule"},
+		},
+		{
+			label:                     "control-plane group and cluster control-plane kubelet",
+			role:                      kops.InstanceGroupRoleControlPlane,
+			taints:                    []string{"a=1:NoSchedule"},
+			clusterControlPlaneTaints: []string{"a=2:NoSchedule"},
+			expected:                  []string{"Duplicate value::spec.taints[0]"},
+		},
+		{
+			label:                     "cluster kubelet and cluster control-plane kubelet on a control-plane group",
+			role:                      kops.InstanceGroupRoleControlPlane,
+			clusterTaints:             []string{"a=1:NoSchedule"},
+			clusterControlPlaneTaints: []string{"a=2:NoSchedule"},
+			expected:                  []string{"Duplicate value::spec.kubelet.taints[0]"},
+		},
+		{
+			label:  "control-plane group repeats the taint that kOps adds",
+			role:   kops.InstanceGroupRoleControlPlane,
+			taints: []string{controlPlaneTaint + "=:NoSchedule", controlPlaneTaint + "=:NoExecute"},
+		},
+		{
+			label:    "control-plane group and the taint that kOps adds",
+			role:     kops.InstanceGroupRoleControlPlane,
+			taints:   []string{controlPlaneTaint + ":NoSchedule"},
+			expected: []string{"Duplicate value::spec.taints[0]"},
+		},
+		{
+			label:                     "cluster control-plane kubelet and the taint that kOps adds",
+			role:                      kops.InstanceGroupRoleControlPlane,
+			clusterControlPlaneTaints: []string{controlPlaneTaint + "=true:NoSchedule"},
+			expected:                  []string{"Duplicate value::spec.controlPlaneKubelet.taints[0]"},
+		},
+		{
+			label:    "group with several roles and the taint that kOps adds for one of them",
+			role:     "APIServer,Etcd",
+			taints:   []string{"node-role.kubernetes.io/etcd:NoSchedule"},
+			expected: []string{"Duplicate value::spec.taints[0]"},
+		},
+		{
+			label:  "node group with the control-plane taint",
+			taints: []string{controlPlaneTaint + ":NoSchedule"},
+		},
+		{
+			label:    "Karpenter group and the taint that kOps adds",
+			manager:  kops.InstanceManagerKarpenter,
+			taints:   []string{"karpenter.sh/unregistered:NoExecute"},
+			expected: []string{"Duplicate value::spec.taints[0]"},
+		},
+		{
+			// Taints that are not valid are reported once, by the check of each taint.
+			label:    "taints with no effect",
+			taints:   []string{"a", "a=1"},
+			expected: []string{"Invalid value::spec.taints[0]", "Invalid value::spec.taints[1]"},
+		},
+	}
+
+	for _, g := range grid {
+		t.Run(g.label, func(t *testing.T) {
+			cluster := &kops.Cluster{
+				Spec: kops.ClusterSpec{
+					CloudProvider: kops.CloudProviderSpec{
+						AWS: &kops.AWSSpec{},
+					},
+				},
+			}
+			if g.clusterTaints != nil {
+				cluster.Spec.Kubelet = &kops.KubeletConfigSpec{Taints: g.clusterTaints}
+			}
+			if g.clusterControlPlaneTaints != nil {
+				cluster.Spec.ControlPlaneKubelet = &kops.KubeletConfigSpec{Taints: g.clusterControlPlaneTaints}
+			}
+
+			ig := createMinimalInstanceGroup()
+			if g.role != "" {
+				ig.Spec.Role = g.role
+			}
+			ig.Spec.Manager = g.manager
+			ig.Spec.Taints = g.taints
+			if g.kubeletTaints != nil {
+				ig.Spec.Kubelet = &kops.KubeletConfigSpec{Taints: g.kubeletTaints}
+			}
+
+			// Keep only the errors about taints: a minimal cluster has other errors.
+			var errs field.ErrorList
+			for _, err := range CrossValidateInstanceGroup(ig, cluster, nil, true) {
+				if strings.Contains(err.Field, "taints") {
+					errs = append(errs, err)
+				}
+			}
+			if len(errs) != len(g.expected) {
+				t.Errorf("expected %d errors, got %d: %v", len(g.expected), len(errs), errs)
+			}
+			testErrors(t, g.label, errs, g.expected)
+		})
 	}
 }
 

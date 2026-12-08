@@ -47,7 +47,7 @@ KubeletConfig:
   shutdownGracePeriod: 30s
   shutdownGracePeriodCriticalPods: 10s
   taints:
-  - a=b:c
+  - a=b:NoSchedule
 KubernetesVersion: 1.32.0
 Networking:
   nonMasqueradeCIDR: 100.64.0.0/10
