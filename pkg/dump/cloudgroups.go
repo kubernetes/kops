@@ -149,5 +149,24 @@ func DumpCloudInstanceGroups(ctx context.Context, cloud fi.Cloud, cluster *kops.
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(artifactsDir, CloudInstanceGroupsFileName), b, 0o600)
+	if err := os.WriteFile(filepath.Join(artifactsDir, CloudInstanceGroupsFileName), b, 0o600); err != nil {
+		return err
+	}
+
+	updateDumpSummary(artifactsDir, func(s *DumpSummary) {
+		groups := make([]CloudGroupSummary, 0, len(dumps))
+		for _, g := range dumps {
+			groups = append(groups, CloudGroupSummary{
+				Name:          g.Name,
+				InstanceGroup: g.InstanceGroup,
+				MinSize:       g.MinSize,
+				TargetSize:    g.TargetSize,
+				MaxSize:       g.MaxSize,
+				InstanceCount: len(g.Instances),
+				Failures:      g.Failures,
+			})
+		}
+		s.CloudInstanceGroups = groups
+	})
+	return nil
 }

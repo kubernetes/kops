@@ -24,7 +24,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -73,6 +75,7 @@ type ToolboxDumpOptions struct {
 	Dir             string
 	PrivateKey      string
 	SSHUser         string
+	ExplicitSSHUser bool
 	MaxNodes        int
 	NodeDumpTimeout time.Duration
 	K8sResources    bool
@@ -103,6 +106,7 @@ func NewCmdToolboxDump(f commandutils.Factory, out io.Writer) *cobra.Command {
 		Args:              rootCommand.clusterNameArgs(&options.ClusterName),
 		ValidArgsFunction: commandutils.CompleteClusterName(f, true, false),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			options.ExplicitSSHUser = cmd.Flags().Changed("ssh-user")
 			return RunToolboxDump(cmd.Context(), f, out, options)
 		},
 	}
@@ -158,7 +162,9 @@ func RunToolboxDump(ctx context.Context, f commandutils.Factory, out io.Writer, 
 		cloudResources = d
 	}
 
+	var privateKeyErr error
 	if options.Dir != "" {
+		dump.ResetDumpSummary(options.Dir)
 		contextName := cluster.ObjectMeta.Name
 		clientGetter := genericclioptions.NewConfigFlags(true)
 		clientGetter.Context = &contextName
@@ -189,83 +195,58 @@ func RunToolboxDump(ctx context.Context, f commandutils.Factory, out io.Writer, 
 		// launched, and it needs only cloud API access to write.
 		dumpCloudInstanceGroups(ctx, clientset, cloud, cluster, nodes.Items, options.Dir)
 
+		var (
+			sshConfig *ssh.ClientConfig
+			signer    ssh.Signer
+			keyRing   agent.Agent
+		)
 		privateKeyPath := options.PrivateKey
 		if strings.HasPrefix(privateKeyPath, "~/") {
 			privateKeyPath = filepath.Join(os.Getenv("HOME"), privateKeyPath[2:])
 		}
-		key, err := os.ReadFile(privateKeyPath)
-		if err != nil {
-			return fmt.Errorf("reading private key %q: %v", privateKeyPath, err)
-		}
-
-		parsedKey, err := ssh.ParseRawPrivateKey(key)
-		if err != nil {
-			return fmt.Errorf("parsing private key %q: %v", privateKeyPath, err)
-		}
-
-		signer, err := ssh.NewSignerFromKey(parsedKey)
-		if err != nil {
-			return fmt.Errorf("creating signer for private key %q: %v", privateKeyPath, err)
-		}
-
-		sshConfig := &ssh.ClientConfig{
-			Config: ssh.Config{},
-			User:   options.SSHUser,
-			Auth: []ssh.AuthMethod{
-				ssh.PublicKeys(signer),
-			},
-			HostKeyCallback: ssh.InsecureIgnoreHostKey(), //nolint:gosec // toolbox dump connects to cluster nodes without managed host keys.
-		}
-
-		klog.Infof("will SSH using username %q", sshConfig.User)
-		klog.Infof("ssh auth methods %v", sshConfig.Auth)
-
-		keyRing := agent.NewKeyring()
-		defer func(keyRing agent.Agent) {
-			_ = keyRing.RemoveAll()
-		}(keyRing)
-		err = keyRing.Add(agent.AddedKey{
-			PrivateKey: parsedKey,
-		})
-		if err != nil {
-			return fmt.Errorf("adding key to SSH agent: %w", err)
-		}
-
-		// look for a bastion instance and use it if exists
-		// Prefer a bastion load balancer if exists
-		bastionAddress := ""
-		if cloudResources != nil {
-			for _, lb := range cloudResources.LoadBalancers {
-				if strings.Contains(lb.Name, "bastion") && lb.DNSName != "" {
-					bastionAddress = lb.DNSName
-				}
+		if key, err := os.ReadFile(privateKeyPath); err != nil {
+			privateKeyErr = fmt.Errorf("reading private key %q: %w", privateKeyPath, err)
+			klog.Warningf("%v (continuing with non-SSH dumps)", privateKeyErr)
+		} else if parsedKey, err := ssh.ParseRawPrivateKey(key); err != nil {
+			privateKeyErr = fmt.Errorf("parsing private key %q: %w", privateKeyPath, err)
+			klog.Warningf("%v (continuing with non-SSH dumps)", privateKeyErr)
+		} else if s, err := ssh.NewSignerFromKey(parsedKey); err != nil {
+			privateKeyErr = fmt.Errorf("creating signer for private key %q: %w", privateKeyPath, err)
+			klog.Warningf("%v (continuing with non-SSH dumps)", privateKeyErr)
+		} else {
+			signer = s
+			sshConfig = &ssh.ClientConfig{
+				Config: ssh.Config{},
+				User:   options.SSHUser,
+				Auth: []ssh.AuthMethod{
+					ssh.PublicKeys(signer),
+				},
+				HostKeyCallback: ssh.InsecureIgnoreHostKey(), //nolint:gosec // toolbox dump connects to cluster nodes without managed host keys.
 			}
-			if bastionAddress == "" {
-				for _, instance := range cloudResources.Instances {
-					if strings.Contains(instance.Name, "bastion") {
-						bastionAddress = instance.PublicAddresses[0]
-					}
-				}
-			}
-			// If we don't have a bastion, use a control plane instance that has public IPs
-			if bastionAddress == "" {
-				for _, instance := range cloudResources.Instances {
-					if strings.Contains(instance.Name, "control-plane") && len(instance.PublicAddresses) > 0 {
-						bastionAddress = instance.PublicAddresses[0]
-					}
-				}
+			klog.Infof("will SSH using username %q", sshConfig.User)
+
+			kr := agent.NewKeyring()
+			if err := kr.Add(agent.AddedKey{PrivateKey: parsedKey}); err != nil {
+				klog.Warningf("adding key to SSH agent: %v", err)
+			} else {
+				keyRing = kr
+				defer func(kr agent.Agent) {
+					_ = kr.RemoveAll()
+				}(kr)
 			}
 		}
+
+		bastionAddress := selectBastionAddress(cloudResources)
 
 		dumper := dump.NewLogDumper(bastionAddress, sshConfig, keyRing, options.Dir, options.NodeDumpTimeout)
-
 		dumper.SetDumpBGP(cluster.Spec.Networking.Calico != nil)
+		dumper.SetExplicitSSHUser(options.ExplicitSSHUser)
 
 		// Karpenter nodes never get the cluster SSH key pair (their EC2NodeClass has no key-name
 		// field). When Karpenter is enabled, grant short-lived access via EC2 Instance Connect
 		// before connecting, using the public key matching --private-key. A no-op without the agent.
 		karpenterEnabled := cluster.Spec.Karpenter.IsEnabled()
-		if awsCloud, ok := cloud.(awsup.AWSCloud); ok && karpenterEnabled {
+		if awsCloud, ok := cloud.(awsup.AWSCloud); ok && karpenterEnabled && signer != nil {
 			publicKey := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
 			eicClient := ec2instanceconnect.NewFromConfig(awsCloud.Config())
 			sshUser := options.SSHUser
@@ -286,27 +267,46 @@ func RunToolboxDump(ctx context.Context, f commandutils.Factory, out io.Writer, 
 			})
 		}
 
-		if err := dumper.DumpAllNodes(ctx, nodes, options.MaxNodes, cloudResources); err != nil {
-			klog.Warningf("error dumping nodes: %v", err)
-		}
+		// Run SSH node dumping and Kubernetes API resource/pod log dumping concurrently
+		// because they hit independent bottlenecks (SSH vs apiserver).
+		var dumpWG sync.WaitGroup
+		dumpWG.Add(1)
+		go func() {
+			defer dumpWG.Done()
+			if err := dumper.DumpAllNodes(ctx, nodes, options.MaxNodes, cloudResources); err != nil {
+				klog.Warningf("error dumping nodes: %v", err)
+			}
+		}()
 
 		if kubeConfig != nil && options.K8sResources {
-			dumper, err := dump.NewResourceDumper(kubeConfig, options.Output, options.Dir)
+			resDumper, err := dump.NewResourceDumper(kubeConfig, options.Output, options.Dir)
 			if err != nil {
-				return fmt.Errorf("error creating resource dumper: %w", err)
-			}
-			if err := dumper.DumpResources(ctx); err != nil {
-				klog.Warningf("error dumping resources: %v", err)
+				klog.Warningf("error creating resource dumper: %v", err)
+			} else {
+				dumpWG.Add(1)
+				go func() {
+					defer dumpWG.Done()
+					if err := resDumper.DumpResources(ctx); err != nil {
+						klog.Warningf("error dumping resources: %v", err)
+					}
+				}()
 			}
 
-			logDumper, err := dump.NewPodLogDumper(kubeConfig, options.Dir)
+			podLogDumper, err := dump.NewPodLogDumper(kubeConfig, options.Dir)
 			if err != nil {
-				return fmt.Errorf("error creating pod log dumper: %w", err)
-			}
-			if err := logDumper.DumpLogs(ctx); err != nil {
-				klog.Warningf("error dumping pod logs: %v", err)
+				klog.Warningf("error creating pod log dumper: %v", err)
+			} else {
+				dumpWG.Add(1)
+				go func() {
+					defer dumpWG.Done()
+					if err := podLogDumper.DumpLogs(ctx); err != nil {
+						klog.Warningf("error dumping pod logs: %v", err)
+					}
+				}()
 			}
 		}
+
+		dumpWG.Wait()
 	}
 
 	if cloudResources != nil {
@@ -320,7 +320,6 @@ func RunToolboxDump(ctx context.Context, f commandutils.Factory, out io.Writer, 
 			if err != nil {
 				return fmt.Errorf("error writing to stdout: %v", err)
 			}
-			return nil
 
 		case OutputJSON:
 			b, err := json.MarshalIndent(cloudResources, "", "  ")
@@ -331,13 +330,44 @@ func RunToolboxDump(ctx context.Context, f commandutils.Factory, out io.Writer, 
 			if err != nil {
 				return fmt.Errorf("error writing to stdout: %v", err)
 			}
-			return nil
 
 		default:
 			return fmt.Errorf("unsupported output format: %q", options.Output)
 		}
 	}
-	return nil
+	return privateKeyErr
+}
+
+// selectBastionAddress chooses the SSH jump host from cloud resources:
+//  1. A bastion load balancer DNS name, when present
+//  2. A bastion instance with a public address (matched by role or name)
+//  3. A control-plane instance with a public address (matched by role or name)
+func selectBastionAddress(cloudResources *resources.Dump) string {
+	if cloudResources == nil {
+		return ""
+	}
+	for _, lb := range cloudResources.LoadBalancers {
+		if strings.Contains(lb.Name, "bastion") && lb.DNSName != "" {
+			return lb.DNSName
+		}
+	}
+	for _, instance := range cloudResources.Instances {
+		if len(instance.PublicAddresses) == 0 {
+			continue
+		}
+		if slices.Contains(instance.Roles, "bastion") || strings.Contains(instance.Name, "bastion") {
+			return instance.PublicAddresses[0]
+		}
+	}
+	for _, instance := range cloudResources.Instances {
+		if len(instance.PublicAddresses) == 0 {
+			continue
+		}
+		if slices.Contains(instance.Roles, "control-plane") || slices.Contains(instance.Roles, "master") || strings.Contains(instance.Name, "control-plane") {
+			return instance.PublicAddresses[0]
+		}
+	}
+	return ""
 }
 
 // consoleOutputGetter is the subset of the EC2 API used by getEC2ConsoleOutput.

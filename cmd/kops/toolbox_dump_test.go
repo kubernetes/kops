@@ -25,6 +25,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/smithy-go"
+	"k8s.io/kops/pkg/resources"
 	"k8s.io/kops/upup/pkg/fi/cloudup/awsup"
 )
 
@@ -135,6 +136,67 @@ func TestGetEC2ConsoleOutput(t *testing.T) {
 				if id != instanceID {
 					t.Errorf("getEC2ConsoleOutput(ctx, fake, %q) sent InstanceId %q", instanceID, id)
 				}
+			}
+		})
+	}
+}
+
+func TestSelectBastionAddress(t *testing.T) {
+	grid := []struct {
+		name string
+		dump *resources.Dump
+		want string
+	}{
+		{
+			name: "nil dump",
+			dump: nil,
+			want: "",
+		},
+		{
+			name: "prefers bastion load balancer",
+			dump: &resources.Dump{
+				LoadBalancers: []*resources.LoadBalancer{{Name: "bastion-example", DNSName: "bastion.elb.example.com"}},
+				Instances: []*resources.Instance{
+					{Name: "i-bastion", PublicAddresses: []string{"1.2.3.4"}, Roles: []string{"bastion"}},
+				},
+			},
+			want: "bastion.elb.example.com",
+		},
+		{
+			name: "bastion instance without public IP does not panic and falls back to control-plane",
+			dump: &resources.Dump{
+				Instances: []*resources.Instance{
+					{Name: "bastion-no-ip", Roles: []string{"bastion"}},
+					{Name: "i-0123456789abcdef0", PublicAddresses: []string{"203.0.113.10"}, Roles: []string{"control-plane"}},
+				},
+			},
+			want: "203.0.113.10",
+		},
+		{
+			name: "matches AWS bastion instance by role even when name is EC2 instance ID",
+			dump: &resources.Dump{
+				Instances: []*resources.Instance{
+					{Name: "i-0cp", PublicAddresses: []string{"203.0.113.1"}, Roles: []string{"control-plane"}},
+					{Name: "i-0bastion", PublicAddresses: []string{"203.0.113.2"}, Roles: []string{"bastion"}},
+				},
+			},
+			want: "203.0.113.2",
+		},
+		{
+			name: "falls back to GCE control-plane name when roles absent",
+			dump: &resources.Dump{
+				Instances: []*resources.Instance{
+					{Name: "control-plane-us-central1-a-1234", PublicAddresses: []string{"34.1.2.3"}},
+				},
+			},
+			want: "34.1.2.3",
+		},
+	}
+
+	for _, g := range grid {
+		t.Run(g.name, func(t *testing.T) {
+			if got := selectBastionAddress(g.dump); got != g.want {
+				t.Errorf("selectBastionAddress() = %q, want %q", got, g.want)
 			}
 		})
 	}
