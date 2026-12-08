@@ -76,8 +76,6 @@ type VMScaleSet struct {
 	actualName string
 }
 
-var _ fi.CloudupTaskNormalize = (*VMScaleSet)(nil)
-
 // VMScaleSetStorageProfile wraps *compute.VirtualMachineScaleSetStorageProfile
 // and implements fi.HasDependencies.
 //
@@ -281,11 +279,6 @@ func (s *VMScaleSet) Find(c *fi.CloudupContext) (*VMScaleSet, error) {
 		s.PrincipalID = found.Identity.PrincipalID
 	}
 	return vmss, nil
-}
-
-func (s *VMScaleSet) Normalize(c *fi.CloudupContext) error {
-	c.T.Cloud.(azure.AzureCloud).AddClusterTags(s.Tags)
-	return nil
 }
 
 // Run implements fi.Task.Run.

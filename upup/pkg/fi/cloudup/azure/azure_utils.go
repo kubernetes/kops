@@ -171,3 +171,15 @@ func ParsePublicIPAddressID(s string) (*PublicIPAddressID, error) {
 		PublicIPAddressName: l[8],
 	}, nil
 }
+
+// CloudLabelsToTags returns the tags for the given cloud labels, with later labels overriding
+// earlier ones. "/" is not allowed in Azure tag names, so it is replaced with "_".
+func CloudLabelsToTags(cloudLabels ...map[string]string) map[string]string {
+	tags := make(map[string]string)
+	for _, labels := range cloudLabels {
+		for k, v := range labels {
+			tags[strings.ReplaceAll(k, "/", "_")] = v
+		}
+	}
+	return tags
+}

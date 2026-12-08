@@ -152,7 +152,7 @@ resource "azurerm_linux_virtual_machine_scale_set" "control-plane-eastus-1-maste
     version   = "latest"
   }
   tags = {
-    "KubernetesCluster"         = "test-cluster.k8s"
+    "KubernetesCluster"         = "minimal-azure.example.com"
     "k8s.io_role_control-plane" = "1"
     "k8s.io_role_master"        = "1"
     "kops.k8s.io_instancegroup" = "control-plane-eastus-1"
@@ -209,7 +209,7 @@ resource "azurerm_linux_virtual_machine_scale_set" "nodes-ephemeral-minimal-azur
     version   = "latest"
   }
   tags = {
-    "KubernetesCluster"         = "test-cluster.k8s"
+    "KubernetesCluster"         = "minimal-azure.example.com"
     "k8s.io_role_node"          = "1"
     "kops.k8s.io_instancegroup" = "nodes-ephemeral"
   }
@@ -264,7 +264,7 @@ resource "azurerm_linux_virtual_machine_scale_set" "nodes-minimal-azure-example-
     version   = "latest"
   }
   tags = {
-    "KubernetesCluster"         = "test-cluster.k8s"
+    "KubernetesCluster"         = "minimal-azure.example.com"
     "k8s.io_role_node"          = "1"
     "kops.k8s.io_instancegroup" = "nodes"
   }

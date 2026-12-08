@@ -34,6 +34,11 @@ func TestCloudTagsForInstanceGroup(t *testing.T) {
 	}
 	// Same tag name as the tag generated for the "dedicated" taint, which wins.
 	ig.Spec.CloudLabels["k8s.io/cluster-autoscaler/node-template/taint/dedicated"] = "user:NoSchedule"
+	// Same tag name as the role tag, which wins.
+	ig.Spec.CloudLabels["k8s.io/role_node"] = "user"
+	// Same tag name once "/" is replaced, so the IG label wins.
+	c.Cluster.Spec.CloudLabels["team/name"] = "from_cluster"
+	ig.Spec.CloudLabels["team_name"] = "from_ig"
 	ig.Spec.NodeLabels = map[string]string{
 		"node_label/key": "node_label_value",
 	}
@@ -50,12 +55,14 @@ func TestCloudTagsForInstanceGroup(t *testing.T) {
 		"cluster_label_key":                    new("cluster_label_value"),
 		"ig_label_key":                         new("ig_label_value"),
 		"test_label":                           new("from_ig"),
+		"team_name":                            new("from_ig"),
 		"k8s.io_cluster_node-template_label_0": new("node_label/key=node_label_value"),
 		"k8s.io_cluster-autoscaler_node-template_taint_nvidia.com_gpu":        new("present:NoSchedule"),
 		"k8s.io_cluster-autoscaler_node-template_taint_dedicated":             new(":NoExecute"),
 		"k8s.io_cluster-autoscaler_node-template_taint_example.com_my~2taint": new("value:PreferNoSchedule"),
 		"k8s.io_role_node":          new("1"),
 		"kops.k8s.io_instancegroup": new("nodes"),
+		"KubernetesCluster":         new("testcluster.test.com"),
 	}
 
 	if !reflect.DeepEqual(actual, expected) {

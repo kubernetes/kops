@@ -323,21 +323,9 @@ func TestVMScaleSetRun(t *testing.T) {
 	}
 
 	vmss := newTestVMScaleSet()
-	delete(vmss.Tags, azure.TagClusterName)
-	err := vmss.Normalize(ctx)
+	err := vmss.Run(ctx)
 	if err != nil {
 		t.Fatalf("unexpected error: %s", err)
-	}
-	err = vmss.Run(ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %s", err)
-	}
-	expectedTags := map[string]*string{
-		azure.TagClusterName:       new(testClusterName),
-		azure.InstanceGroupNameTag: new("vmss"),
-	}
-	if a, e := vmss.Tags, expectedTags; !reflect.DeepEqual(a, e) {
-		t.Errorf("unexpected tags: expected %+v, but got %+v", e, a)
 	}
 }
 

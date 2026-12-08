@@ -169,10 +169,8 @@ func BuildCloud(cluster *kops.Cluster) (fi.Cloud, error) {
 				return nil, fmt.Errorf("on Azure, subnets must include Regions")
 			}
 
-			cloudTags := map[string]string{azure.TagClusterName: cluster.ObjectMeta.Name}
-			for k, v := range cluster.Spec.CloudLabels {
-				cloudTags[k] = v
-			}
+			cloudTags := azure.CloudLabelsToTags(cluster.Spec.CloudLabels)
+			cloudTags[azure.TagClusterName] = cluster.ObjectMeta.Name
 
 			subscriptionID := cluster.Spec.CloudProvider.Azure.SubscriptionID
 			resourceGroupName := cluster.AzureResourceGroupName()
