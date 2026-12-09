@@ -17,7 +17,6 @@ limitations under the License.
 package mockcompute
 
 import (
-	"context"
 	"fmt"
 	"sync"
 
@@ -107,18 +106,4 @@ func (c *httpHealthChecksClient) Get(project, name string) (*compute.HttpHealthC
 		return nil, notFoundError()
 	}
 	return hc, nil
-}
-
-func (c *httpHealthChecksClient) List(ctx context.Context, project string) ([]*compute.HttpHealthCheck, error) {
-	c.Lock()
-	defer c.Unlock()
-	hcs, ok := c.httpHealthchecks[project]
-	if !ok {
-		return nil, nil
-	}
-	var l []*compute.HttpHealthCheck
-	for _, hc := range hcs {
-		l = append(l, hc)
-	}
-	return l, nil
 }

@@ -17,7 +17,6 @@ limitations under the License.
 package mockcompute
 
 import (
-	"context"
 	"fmt"
 	"sync"
 
@@ -90,18 +89,4 @@ func (c *healthCheckClient) Get(project, _, name string) (*compute.HealthCheck, 
 		return nil, notFoundError()
 	}
 	return healthCheck, nil
-}
-
-func (c *healthCheckClient) List(_ context.Context, project, _ string) ([]*compute.HealthCheck, error) {
-	c.Lock()
-	defer c.Unlock()
-	healthChecks, ok := c.healthChecks[project]
-	if !ok {
-		return nil, notFoundError()
-	}
-	var healthCheckList []*compute.HealthCheck
-	for _, healthCheck := range healthChecks {
-		healthCheckList = append(healthCheckList, healthCheck)
-	}
-	return healthCheckList, nil
 }

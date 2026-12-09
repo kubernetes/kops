@@ -112,11 +112,6 @@ func (c *MockClient) Projects() gce.ProjectClient {
 	return c.projectClient
 }
 
-func (c *MockClient) Regions() gce.RegionClient {
-	// Not implemented.
-	return nil
-}
-
 func (c *MockClient) Zones() gce.ZoneClient {
 	return c.zoneClient
 }
