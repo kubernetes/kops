@@ -65,19 +65,11 @@ func CloudupTaskAsString(t CloudupTask) string {
 	return TaskAsString(t)
 }
 
-// NodeupTaskAsString renders the task for debug output
-// TODO: Use reflection to make this cleaner: don't recurse into tasks - print their names instead
-// also print resources in a cleaner way (use the resource source information?)
-func NodeupTaskAsString(t NodeupTask) string {
-	return TaskAsString(t)
-}
-
 type HasCheckExisting[T SubContext] interface {
 	Task[T]
 	CheckExisting(c *Context[T]) bool
 }
 
-type NodeupHasCheckExisting = HasCheckExisting[NodeupSubContext]
 type CloudupHasCheckExisting = HasCheckExisting[CloudupSubContext]
 
 // ModelBuilder allows for plugins that configure an aspect of the model, based on the configuration
