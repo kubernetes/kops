@@ -695,7 +695,7 @@ resource "google_compute_instance_template" "etcd-us-test1-a-minimal-gce-multiro
     "cluster-name"                    = "minimal-gce-multirole.example.com"
     "kops-k8s-io-instance-group-name" = "etcd-us-test1-a"
     "ssh-keys"                        = "ubuntu: ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQCtWu40XQo8dczLsCq0OWV+hxm9uV3WxeH9Kgh4sMzQxNtoU1pvW0XdjpkBesRKGoolfWeCLXWxpyQb1IaiMkKoz7MdhQ/6UKjMjP66aFWWp3pwD0uj0HuJ7tq4gKHKRYGTaZIRWpzUiANBrjugVgA+Sd7E/mYwc/DMXkIyRZbvhQ=="
-    "user-data"                       = file("${path.module}/data/google_compute_instance_template_etcd-us-test1-a-minimal-gce-multirole-example-com_metadata_user-data")
+    "startup-script"                  = file("${path.module}/data/google_compute_instance_template_etcd-us-test1-a-minimal-gce-multirole-example-com_metadata_startup-script")
   }
   name_prefix = "etcd-us-test1-a-minimal-g-vh8n1r-"
   network_interface {
@@ -746,7 +746,7 @@ resource "google_compute_instance_template" "external-us-test1-a-minimal-gce-mul
     "cluster-name"                    = "minimal-gce-multirole.example.com"
     "kops-k8s-io-instance-group-name" = "external-us-test1-a"
     "ssh-keys"                        = "ubuntu: ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQCtWu40XQo8dczLsCq0OWV+hxm9uV3WxeH9Kgh4sMzQxNtoU1pvW0XdjpkBesRKGoolfWeCLXWxpyQb1IaiMkKoz7MdhQ/6UKjMjP66aFWWp3pwD0uj0HuJ7tq4gKHKRYGTaZIRWpzUiANBrjugVgA+Sd7E/mYwc/DMXkIyRZbvhQ=="
-    "user-data"                       = file("${path.module}/data/google_compute_instance_template_external-us-test1-a-minimal-gce-multirole-example-com_metadata_user-data")
+    "startup-script"                  = file("${path.module}/data/google_compute_instance_template_external-us-test1-a-minimal-gce-multirole-example-com_metadata_startup-script")
   }
   name_prefix = "external-us-test1-a-minim-3jn048-"
   network_interface {
@@ -797,7 +797,7 @@ resource "google_compute_instance_template" "internal-us-test1-a-minimal-gce-mul
     "cluster-name"                    = "minimal-gce-multirole.example.com"
     "kops-k8s-io-instance-group-name" = "internal-us-test1-a"
     "ssh-keys"                        = "ubuntu: ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQCtWu40XQo8dczLsCq0OWV+hxm9uV3WxeH9Kgh4sMzQxNtoU1pvW0XdjpkBesRKGoolfWeCLXWxpyQb1IaiMkKoz7MdhQ/6UKjMjP66aFWWp3pwD0uj0HuJ7tq4gKHKRYGTaZIRWpzUiANBrjugVgA+Sd7E/mYwc/DMXkIyRZbvhQ=="
-    "user-data"                       = file("${path.module}/data/google_compute_instance_template_internal-us-test1-a-minimal-gce-multirole-example-com_metadata_user-data")
+    "startup-script"                  = file("${path.module}/data/google_compute_instance_template_internal-us-test1-a-minimal-gce-multirole-example-com_metadata_startup-script")
   }
   name_prefix = "internal-us-test1-a-minim-6jfiqh-"
   network_interface {
@@ -849,7 +849,7 @@ resource "google_compute_instance_template" "kcm-us-test1-a-minimal-gce-multirol
     "cluster-name"                    = "minimal-gce-multirole.example.com"
     "kops-k8s-io-instance-group-name" = "kcm-us-test1-a"
     "ssh-keys"                        = "ubuntu: ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQCtWu40XQo8dczLsCq0OWV+hxm9uV3WxeH9Kgh4sMzQxNtoU1pvW0XdjpkBesRKGoolfWeCLXWxpyQb1IaiMkKoz7MdhQ/6UKjMjP66aFWWp3pwD0uj0HuJ7tq4gKHKRYGTaZIRWpzUiANBrjugVgA+Sd7E/mYwc/DMXkIyRZbvhQ=="
-    "user-data"                       = file("${path.module}/data/google_compute_instance_template_kcm-us-test1-a-minimal-gce-multirole-example-com_metadata_user-data")
+    "startup-script"                  = file("${path.module}/data/google_compute_instance_template_kcm-us-test1-a-minimal-gce-multirole-example-com_metadata_startup-script")
   }
   name_prefix = "kcm-us-test1-a-minimal-gc-6dthce-"
   network_interface {
@@ -901,7 +901,7 @@ resource "google_compute_instance_template" "nodes-minimal-gce-multirole-example
     "kops-k8s-io-instance-group-name" = "nodes"
     "kube-env"                        = "AUTOSCALER_ENV_VARS: os_distribution=ubuntu;arch=amd64;os=linux"
     "ssh-keys"                        = "ubuntu: ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQCtWu40XQo8dczLsCq0OWV+hxm9uV3WxeH9Kgh4sMzQxNtoU1pvW0XdjpkBesRKGoolfWeCLXWxpyQb1IaiMkKoz7MdhQ/6UKjMjP66aFWWp3pwD0uj0HuJ7tq4gKHKRYGTaZIRWpzUiANBrjugVgA+Sd7E/mYwc/DMXkIyRZbvhQ=="
-    "user-data"                       = file("${path.module}/data/google_compute_instance_template_nodes-minimal-gce-multirole-example-com_metadata_user-data")
+    "startup-script"                  = file("${path.module}/data/google_compute_instance_template_nodes-minimal-gce-multirole-example-com_metadata_startup-script")
   }
   name_prefix = "nodes-minimal-gce-multiro-oj8ive-"
   network_interface {
@@ -953,7 +953,7 @@ resource "google_compute_instance_template" "scheduler-us-test1-a-minimal-gce-mu
     "cluster-name"                    = "minimal-gce-multirole.example.com"
     "kops-k8s-io-instance-group-name" = "scheduler-us-test1-a"
     "ssh-keys"                        = "ubuntu: ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQCtWu40XQo8dczLsCq0OWV+hxm9uV3WxeH9Kgh4sMzQxNtoU1pvW0XdjpkBesRKGoolfWeCLXWxpyQb1IaiMkKoz7MdhQ/6UKjMjP66aFWWp3pwD0uj0HuJ7tq4gKHKRYGTaZIRWpzUiANBrjugVgA+Sd7E/mYwc/DMXkIyRZbvhQ=="
-    "user-data"                       = file("${path.module}/data/google_compute_instance_template_scheduler-us-test1-a-minimal-gce-multirole-example-com_metadata_user-data")
+    "startup-script"                  = file("${path.module}/data/google_compute_instance_template_scheduler-us-test1-a-minimal-gce-multirole-example-com_metadata_startup-script")
   }
   name_prefix = "scheduler-us-test1-a-mini-opijmc-"
   network_interface {
@@ -1036,6 +1036,7 @@ resource "google_compute_region_health_check" "kops-controller-minimal-gce-multi
 resource "google_compute_router" "nat-minimal-gce-multirole-example-com" {
   name    = "nat-minimal-gce-multirole-example-com"
   network = google_compute_network.minimal-gce-multirole-example-com.name
+  region  = "us-test1"
 }
 
 resource "google_compute_router_nat" "nat-minimal-gce-multirole-example-com" {

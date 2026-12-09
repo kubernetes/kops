@@ -109,11 +109,11 @@ ensure-install-dir
 
 cat > conf/kube_env.yaml << '__EOF_KUBE_ENV'
 CloudProvider: gce
-ClusterName: minimal-gce-multirole.example.com
-ConfigBase: memfs://tests/minimal-gce-multirole.example.com
-InstanceGroupName: internal-us-test1-a
+ClusterName: minimal-gce-split-cp.example.com
+ConfigBase: memfs://tests/minimal-gce-split-cp.example.com
+InstanceGroupName: apiserver-us-test1-a
 InstanceGroupRole: APIServer
-NodeupConfigHash: QuI8ui9LWBe7QWc38qPFmZIDJ30vpEwlgESueilmlNk=
+NodeupConfigHash: <normalized>
 
 __EOF_KUBE_ENV
 

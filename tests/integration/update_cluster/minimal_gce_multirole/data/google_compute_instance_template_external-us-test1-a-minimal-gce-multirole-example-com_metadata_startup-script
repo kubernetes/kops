@@ -111,9 +111,9 @@ cat > conf/kube_env.yaml << '__EOF_KUBE_ENV'
 CloudProvider: gce
 ClusterName: minimal-gce-multirole.example.com
 ConfigBase: memfs://tests/minimal-gce-multirole.example.com
-InstanceGroupName: etcd-us-test1-a
-InstanceGroupRole: Etcd
-NodeupConfigHash: cuJd31F+L5gA4c6LYNNrsJbjuc09KYD+q1CPcHahlVE=
+InstanceGroupName: external-us-test1-a
+InstanceGroupRole: APIServer
+NodeupConfigHash: <normalized>
 
 __EOF_KUBE_ENV
 
