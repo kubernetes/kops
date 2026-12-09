@@ -37,6 +37,7 @@ spec:
         - --allocate-node-cidrs=true
         - --cidr-allocator-type=CloudAllocator
         - --cluster-name=minimal-gce-ipv6-example-com
+        - --configure-cloud-routes=false
         - --controllers=*,-node-ipam-controller,-node-route-controller
         - --leader-elect=true
         - --v=2

@@ -22,6 +22,7 @@ spec:
     allocateNodeCIDRs: true
     cidrAllocatorType: CloudAllocator
     clusterName: minimal-gce-ipv6-example-com
+    configureCloudRoutes: false
     controllers:
     - '*'
     - -node-ipam-controller
