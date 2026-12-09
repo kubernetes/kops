@@ -17,6 +17,7 @@ limitations under the License.
 package nodeup
 
 import (
+	"reflect"
 	"testing"
 
 	"k8s.io/kops/pkg/apis/kops"
@@ -264,6 +265,53 @@ func TestNeedsKubeProxy(t *testing.T) {
 			// buildKubeProxy is what nodeup acts on: no configuration means no kube-proxy.
 			if got := buildKubeProxy(withoutCSI, ig) != nil; got != g.withoutCSI {
 				t.Errorf("without a CSI node plugin: buildKubeProxy(%q) returned config = %v, want %v", g.role, got, g.withoutCSI)
+			}
+		})
+	}
+}
+
+// TestRoleScopedAssetsReachCompositeGroups checks that file assets and hooks scoped to a role
+// reach an instance group that carries that role among others, such as the API server beside a
+// kube-scheduler, which needs the same audit policy or admission config file as any API server.
+func TestRoleScopedAssetsReachCompositeGroups(t *testing.T) {
+	const sep = kops.RoleSeparator
+	assets := []kops.FileAssetSpec{
+		{Name: "apiserver-only", Roles: []kops.InstanceGroupRole{kops.InstanceGroupRoleControlPlane, kops.InstanceGroupRoleAPIServer}},
+		{Name: "nodes-only", Roles: []kops.InstanceGroupRole{kops.InstanceGroupRoleNode}},
+		{Name: "everywhere"},
+	}
+	hooks := []kops.HookSpec{
+		{Name: "apiserver-hook", Roles: []kops.InstanceGroupRole{kops.InstanceGroupRoleAPIServer}},
+		{Name: "node-hook", Roles: []kops.InstanceGroupRole{kops.InstanceGroupRoleNode}},
+	}
+
+	grid := []struct {
+		role       kops.InstanceGroupRole
+		wantAssets []string
+		wantHooks  []string
+	}{
+		{kops.InstanceGroupRoleAPIServer, []string{"apiserver-only", "everywhere"}, []string{"apiserver-hook"}},
+		{kops.InstanceGroupRoleAPIServer + sep + kops.InstanceGroupRoleScheduler, []string{"apiserver-only", "everywhere"}, []string{"apiserver-hook"}},
+		{kops.InstanceGroupRoleScheduler + sep + kops.InstanceGroupRoleAPIServer, []string{"apiserver-only", "everywhere"}, []string{"apiserver-hook"}},
+		{kops.InstanceGroupRoleScheduler, []string{"everywhere"}, nil},
+		{kops.InstanceGroupRoleNode, []string{"nodes-only", "everywhere"}, []string{"node-hook"}},
+	}
+
+	for _, g := range grid {
+		t.Run(string(g.role), func(t *testing.T) {
+			var gotAssets []string
+			for _, a := range filterFileAssets(assets, g.role) {
+				gotAssets = append(gotAssets, a.Name)
+			}
+			if !reflect.DeepEqual(gotAssets, g.wantAssets) {
+				t.Errorf("file assets for %q = %v, want %v", g.role, gotAssets, g.wantAssets)
+			}
+			var gotHooks []string
+			for _, h := range filterHooks(hooks, g.role) {
+				gotHooks = append(gotHooks, h.Name)
+			}
+			if !reflect.DeepEqual(gotHooks, g.wantHooks) {
+				t.Errorf("hooks for %q = %v, want %v", g.role, gotHooks, g.wantHooks)
 			}
 		})
 	}

@@ -571,9 +571,12 @@ func filterHooks(h []kops.HookSpec, role kops.InstanceGroupRole) []kops.HookSpec
 	return hooks
 }
 
+// containsRole reports whether an instance group with role v matches a list of roles that a
+// file asset or hook is scoped to. A composite role such as "APIServer,Scheduler" matches if
+// any one of its roles is listed.
 func containsRole(v kops.InstanceGroupRole, list []kops.InstanceGroupRole) bool {
 	for _, x := range list {
-		if v == x {
+		if v.HasRole(x) {
 			return true
 		}
 	}
