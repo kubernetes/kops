@@ -21,27 +21,14 @@ import (
 	"k8s.io/kops/upup/pkg/fi/cloudup/gce"
 )
 
-type managedZoneClient struct {
-	// managedZones are managedZones keyed by project and managedZone name.
-	managedZones map[string]map[string]*dns.ManagedZone
-}
+type managedZoneClient struct{}
 
 var _ gce.ManagedZoneClient = &managedZoneClient{}
 
 func newManagedZoneClient() *managedZoneClient {
-	return &managedZoneClient{
-		managedZones: map[string]map[string]*dns.ManagedZone{},
-	}
+	return &managedZoneClient{}
 }
 
 func (c *managedZoneClient) List(project string) ([]*dns.ManagedZone, error) {
-	mzs, ok := c.managedZones[project]
-	if !ok {
-		return nil, nil
-	}
-	var l []*dns.ManagedZone
-	for _, mz := range mzs {
-		l = append(l, mz)
-	}
-	return l, nil
+	return nil, nil
 }
