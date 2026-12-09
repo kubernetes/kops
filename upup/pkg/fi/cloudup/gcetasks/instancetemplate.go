@@ -761,3 +761,61 @@ func (_ *InstanceTemplate) RenderTerraform(t *terraform.TerraformTarget, a, e, c
 func (i *InstanceTemplate) TerraformLink() *terraformWriter.Literal {
 	return terraformWriter.LiteralSelfLink("google_compute_instance_template", *i.Name)
 }
+
+var scopeAliases = map[string]string{
+	"storage-ro":       "https://www.googleapis.com/auth/devstorage.read_only",
+	"storage-rw":       "https://www.googleapis.com/auth/devstorage.read_write",
+	"compute-ro":       "https://www.googleapis.com/auth/compute.read_only",
+	"compute-rw":       "https://www.googleapis.com/auth/compute",
+	"monitoring":       "https://www.googleapis.com/auth/monitoring",
+	"monitoring-write": "https://www.googleapis.com/auth/monitoring.write",
+	"logging-write":    "https://www.googleapis.com/auth/logging.write",
+	"cloud-platform":   "https://www.googleapis.com/auth/cloud-platform",
+}
+
+func scopeToLongForm(s string) string {
+	if e, found := scopeAliases[s]; found {
+		return e
+	}
+	return s
+}
+
+func scopeToShortForm(s string) string {
+	for k, v := range scopeAliases {
+		if v == s {
+			return k
+		}
+	}
+	return s
+}
+
+func BuildImageURL(defaultProject, nameSpec string) string {
+	tokens := strings.Split(nameSpec, "/")
+	var project, name string
+	if len(tokens) == 2 {
+		project = tokens[0]
+		name = tokens[1]
+	} else if len(tokens) == 1 {
+		project = defaultProject
+		name = tokens[0]
+	} else {
+		klog.Exitf("Cannot parse image spec: %q", nameSpec)
+	}
+
+	u := fmt.Sprintf("https://www.googleapis.com/compute/v1/projects/%s/global/images/%s", project, name)
+	klog.V(4).Infof("Mapped image %q to URL %q", nameSpec, u)
+	return u
+}
+
+func ShortenImageURL(defaultProject string, imageURL string) (string, error) {
+	u, err := gce.ParseGoogleCloudURL(imageURL)
+	if err != nil {
+		return "", err
+	}
+	if u.Project == defaultProject {
+		klog.V(4).Infof("Resolved image %q -> %q", imageURL, u.Name)
+		return u.Name, nil
+	}
+	klog.V(4).Infof("Resolved image %q -> %q", imageURL, u.Project+"/"+u.Name)
+	return u.Project + "/" + u.Name, nil
+}
