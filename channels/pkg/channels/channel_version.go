@@ -147,20 +147,6 @@ func (c *ChannelVersion) replaces(name string, existing *ChannelVersion) bool {
 	return false
 }
 
-func (c *Channel) GetInstalledVersion(ctx context.Context, k8sClient kubernetes.Interface) (*ChannelVersion, error) {
-	ns, err := k8sClient.CoreV1().Namespaces().Get(ctx, c.Namespace, metav1.GetOptions{})
-	if err != nil {
-		return nil, fmt.Errorf("error querying namespace %q: %v", c.Namespace, err)
-	}
-
-	annotationValue, ok := ns.Annotations[c.AnnotationName()]
-	if !ok {
-		return nil, nil
-	}
-
-	return ParseChannelVersion(annotationValue)
-}
-
 func (c *Channel) IsPKIInstalled(ctx context.Context, k8sClient kubernetes.Interface, dynamicClient dynamic.Interface) (bool, error) {
 	_, err := k8sClient.CoreV1().Secrets("kube-system").Get(ctx, c.Name+"-ca", metav1.GetOptions{})
 	if errors.IsNotFound(err) {

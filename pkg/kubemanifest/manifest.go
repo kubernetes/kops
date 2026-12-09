@@ -23,7 +23,6 @@ import (
 	"strings"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/klog/v2"
 	"k8s.io/kops/util/pkg/text"
@@ -48,15 +47,6 @@ func (o *Object) ToUnstructured() *unstructured.Unstructured {
 // GroupVersionKind returns the group/version/kind information for the object
 func (o *Object) GroupVersionKind() schema.GroupVersionKind {
 	return o.ToUnstructured().GroupVersionKind()
-}
-
-// FromRuntimeObject converts from a runtime.Object.
-func FromRuntimeObject(obj runtime.Object) (*Object, error) {
-	data, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
-	if err != nil {
-		return nil, fmt.Errorf("unable to convert %T to unstructured: %w", obj, err)
-	}
-	return NewObject(data), nil
 }
 
 // ObjectList describes a list of objects, allowing us to add bulk-methods
