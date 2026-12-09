@@ -40,24 +40,6 @@ func IsNotFound(err error) bool {
 	return apiErr.Code == 404
 }
 
-func IsNotReady(err error) bool {
-	apiErr, ok := err.(*googleapi.Error)
-	if !ok {
-		return false
-	}
-	for _, e := range apiErr.Errors {
-		if e.Reason == "resourceNotReady" {
-			return true
-		}
-	}
-	return false
-}
-
-// ClusterPrefixedName returns a cluster-prefixed name, with a maxLength
-func ClusterPrefixedName(objectName string, clusterName string, maxLength int) string {
-	return gcenames.ClusterPrefixedName(objectName, clusterName, maxLength)
-}
-
 // ClusterSuffixedName returns a cluster-suffixed name, with a maxLength
 func ClusterSuffixedName(objectName string, clusterName string, maxLength int) string {
 	prefix := objectName + "-"

@@ -211,7 +211,6 @@ func (c *MockGCECloud) DeleteGroup(g *cloudinstances.CloudInstanceGroup) error {
 // DeleteInstance deletes a GCE instance
 func (c *MockGCECloud) DeleteInstance(i *cloudinstances.CloudInstance) error {
 	return nil
-	//	return recreateCloudInstance(c, i)
 }
 
 func (c *MockGCECloud) DeregisterInstance(i *cloudinstances.CloudInstance) error {

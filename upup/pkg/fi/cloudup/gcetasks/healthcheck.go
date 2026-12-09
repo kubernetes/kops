@@ -24,7 +24,6 @@ import (
 	"k8s.io/kops/upup/pkg/fi"
 	"k8s.io/kops/upup/pkg/fi/cloudup/gce"
 	"k8s.io/kops/upup/pkg/fi/cloudup/terraform"
-	"k8s.io/kops/upup/pkg/fi/cloudup/terraformWriter"
 )
 
 // HealthCheckProtocol is the protocol used for a health check.
@@ -185,8 +184,4 @@ func (_ *HealthCheck) RenderTerraform(t *terraform.TerraformTarget, a, e, change
 	}
 
 	return t.RenderResource("google_compute_region_health_check", *e.Name, tf)
-}
-
-func (e *HealthCheck) TerraformAddress() *terraformWriter.Literal {
-	return terraformWriter.LiteralProperty("google_compute_region_health_check", *e.Name, "id")
 }

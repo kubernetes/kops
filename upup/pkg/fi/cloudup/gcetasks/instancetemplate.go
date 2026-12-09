@@ -556,19 +556,18 @@ func (_ *InstanceTemplate) RenderGCE(t *gce.GCEAPITarget, a, e, changes *Instanc
 }
 
 type terraformInstanceTemplate struct {
-	Lifecycle             *terraform.Lifecycle                     `cty:"lifecycle"`
-	NamePrefix            string                                   `cty:"name_prefix"`
-	CanIPForward          bool                                     `cty:"can_ip_forward"`
-	MachineType           string                                   `cty:"machine_type"`
-	ServiceAccounts       []*terraformTemplateServiceAccount       `cty:"service_account"`
-	Scheduling            *terraformScheduling                     `cty:"scheduling"`
-	Disks                 []*terraformInstanceTemplateAttachedDisk `cty:"disk"`
-	Labels                map[string]string                        `cty:"labels"`
-	NetworkInterfaces     []*terraformNetworkInterface             `cty:"network_interface"`
-	Metadata              map[string]*terraformWriter.Literal      `cty:"metadata"`
-	MetadataStartupScript *terraformWriter.Literal                 `cty:"metadata_startup_script"`
-	Tags                  []string                                 `cty:"tags"`
-	GuestAccelerator      []*terraformGuestAccelerator             `cty:"guest_accelerator"`
+	Lifecycle         *terraform.Lifecycle                     `cty:"lifecycle"`
+	NamePrefix        string                                   `cty:"name_prefix"`
+	CanIPForward      bool                                     `cty:"can_ip_forward"`
+	MachineType       string                                   `cty:"machine_type"`
+	ServiceAccounts   []*terraformTemplateServiceAccount       `cty:"service_account"`
+	Scheduling        *terraformScheduling                     `cty:"scheduling"`
+	Disks             []*terraformInstanceTemplateAttachedDisk `cty:"disk"`
+	Labels            map[string]string                        `cty:"labels"`
+	NetworkInterfaces []*terraformNetworkInterface             `cty:"network_interface"`
+	Metadata          map[string]*terraformWriter.Literal      `cty:"metadata"`
+	Tags              []string                                 `cty:"tags"`
+	GuestAccelerator  []*terraformGuestAccelerator             `cty:"guest_accelerator"`
 }
 
 type terraformTemplateServiceAccount struct {

@@ -38,10 +38,6 @@ func newInstanceClient() *instanceClient {
 	}
 }
 
-func (c *instanceClient) All() map[string]interface{} {
-	return nil
-}
-
 func (c *instanceClient) Insert(project, zone string, instance *compute.Instance) (*compute.Operation, error) {
 	c.Lock()
 	defer c.Unlock()

@@ -29,8 +29,6 @@ import (
 
 // mockStorageService represents a mocked storage client.
 type mockStorageService struct {
-	client *storage.Client
-
 	buckets buckets
 }
 
@@ -47,7 +45,6 @@ func New() *storage.Client {
 	if err != nil {
 		klog.Fatalf("failed to build mock storage client: %v", err)
 	}
-	s.client = client
 	return client
 }
 
@@ -63,7 +60,7 @@ func (s *mockStorageService) RoundTrip(request *http.Request) (*http.Response, e
 			bucket := pathTokens[3]
 			if len(pathTokens) == 5 && pathTokens[4] == "iam" {
 				if request.Method == "GET" {
-					return s.buckets.getIAMPolicy(bucket, request)
+					return s.buckets.getIAMPolicy(bucket)
 				}
 
 				if request.Method == "PUT" {

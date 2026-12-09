@@ -44,7 +44,7 @@ type Address struct {
 	WellKnownServices []wellknownservices.WellKnownService
 }
 
-var _ fi.CompareWithID = (*ForwardingRule)(nil)
+var _ fi.CompareWithID = (*Address)(nil)
 
 func (e *Address) CompareWithID() *string {
 	return e.Name

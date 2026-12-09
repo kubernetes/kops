@@ -33,8 +33,6 @@ const (
 	// NATIPAllocationOptionAutoOnly is specified when NAT IPs are allocated by Google Cloud.
 	NATIPAllocationOptionAutoOnly = "AUTO_ONLY"
 
-	// SourceSubnetworkIPRangesAll is specified when all of the IP ranges in every subnetwork are allowed to be NAT-ed.
-	SourceSubnetworkIPRangesAll = "ALL_SUBNETWORKS_ALL_IP_RANGES"
 	// SourceSubnetworkIPRangesSpecificSubnets is specified when we should NAT only specific listed subnets.
 	SourceSubnetworkIPRangesSpecificSubnets = "LIST_OF_SUBNETWORKS"
 

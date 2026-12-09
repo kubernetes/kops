@@ -68,7 +68,6 @@ func ListResourcesGCE(gceCloud gce.GCECloud, clusterInfo resources.ClusterInfo) 
 	allResources := make(map[string]*resources.Resource)
 
 	d := &clusterDiscoveryGCE{
-		cloud:       gceCloud,
 		gceCloud:    gceCloud,
 		clusterName: clusterName,
 	}
@@ -137,7 +136,6 @@ func ListResourcesGCE(gceCloud gce.GCECloud, clusterInfo resources.ClusterInfo) 
 }
 
 type clusterDiscoveryGCE struct {
-	cloud       fi.Cloud
 	gceCloud    gce.GCECloud
 	clusterName string
 

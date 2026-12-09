@@ -67,21 +67,6 @@ func ErrorBadRequest(message string, args ...interface{}) (*http.Response, error
 	return buildJSONResponse(statusCode, e)
 }
 
-// ErrorAlreadyExists builds an ALREADY_EXISTS error response
-func ErrorAlreadyExists(message string, args ...interface{}) (*http.Response, error) {
-	statusCode := http.StatusConflict
-
-	e := errorResponseData{
-		Error: errorInfo{
-			Code:    statusCode,
-			Message: fmt.Sprintf(message, args...),
-			Status:  "ALREADY_EXISTS",
-		},
-	}
-
-	return buildJSONResponse(statusCode, e)
-}
-
 // OKResponse builds an response encoding the provided data.
 func OKResponse(obj interface{}) (*http.Response, error) {
 	return buildJSONResponse(http.StatusOK, obj)

@@ -47,7 +47,7 @@ func (c *gceCloudImplementation) allZones() ([]string, error) {
 
 // FindClusterStatus discovers the status of the cluster, by inspecting the cloud objects
 func (c *gceCloudImplementation) FindClusterStatus(cluster *kops.Cluster) (*kops.ClusterStatus, error) {
-	etcdClusters, err := c.findEtcdStatus(cluster)
+	etcdClusters, err := c.findEtcdStatus()
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +60,7 @@ func (c *gceCloudImplementation) FindClusterStatus(cluster *kops.Cluster) (*kops
 }
 
 // FindEtcdStatus discovers the status of etcd, by looking for the tagged etcd volumes
-func (c *gceCloudImplementation) findEtcdStatus(cluster *kops.Cluster) ([]kops.EtcdClusterStatus, error) {
+func (c *gceCloudImplementation) findEtcdStatus() ([]kops.EtcdClusterStatus, error) {
 	statusMap := make(map[string]*kops.EtcdClusterStatus)
 
 	labels := c.Labels()

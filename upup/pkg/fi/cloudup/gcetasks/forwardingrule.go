@@ -38,11 +38,7 @@ type ForwardingRule struct {
 	PortRange  *string
 	Ports      []string
 	TargetPool *TargetPool
-	// An IP address can be specified either in dotted decimal
-	// or by reference to an address object.  The following two
-	// fields are mutually exclusive.
-	IPAddress     *Address
-	RuleIPAddress *string
+	IPAddress  *Address
 
 	IPProtocol          string
 	LoadBalancingScheme *string
@@ -199,12 +195,6 @@ func (_ *ForwardingRule) RenderGCE(t *gce.GCEAPITarget, a, e, changes *Forwardin
 			}
 		}
 	}
-	if o.IPAddress != "" && e.RuleIPAddress != nil {
-		return fmt.Errorf("Specified both IP Address and rule-managed IP address: %v, %v", e.IPAddress, *e.RuleIPAddress)
-	}
-	if e.RuleIPAddress != nil {
-		o.IPAddress = *e.RuleIPAddress
-	}
 
 	if e.Network != nil {
 		project := t.Cloud.Project()
@@ -325,17 +315,9 @@ func (_ *ForwardingRule) RenderTerraform(t *terraform.TerraformTarget, a, e, cha
 
 	if e.IPAddress != nil {
 		tf.IPAddress = e.IPAddress.TerraformAddress()
-	} else if e.RuleIPAddress != nil {
-		tf.IPAddress = terraformWriter.LiteralFromStringValue(*e.RuleIPAddress)
 	}
 
 	return t.RenderResource("google_compute_forwarding_rule", name, tf)
-}
-
-func (e *ForwardingRule) TerraformLink() *terraformWriter.Literal {
-	name := fi.ValueOf(e.Name)
-
-	return terraformWriter.LiteralSelfLink("google_compute_forwarding_rule", name)
 }
 
 var _ fi.CloudupProducesDeletions = (*ForwardingRule)(nil)

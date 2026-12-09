@@ -147,11 +147,6 @@ func (b *AutoscalingGroupModelBuilder) buildInstanceTemplate(c *fi.CloudupModelB
 			// This means that VMs will get an IPv4 and a /96 IPv6.
 			// However, pods will still be IPv6 only.
 			stackType = "IPV4_IPV6"
-
-			// // Ipv6AccessType must be set when enabling IPv6.
-			// // EXTERNAL is currently the only supported value
-			// ipv6AccessType := "EXTERNAL"
-			// t.Ipv6AccessType = &ipv6AccessType
 		}
 		t.StackType = &stackType
 
