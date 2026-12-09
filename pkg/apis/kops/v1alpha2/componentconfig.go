@@ -1004,7 +1004,10 @@ type CloudConfiguration struct {
 	// GCEServiceAccount specifies the service account with which the GCE VM runs
 	// +k8s:conversion-gen=false
 	GCEServiceAccount string `json:"gceServiceAccount,omitempty"`
-	// GCEUseStartupScript specifies enables using startup-script instead of user-data metadata.
+	// GCEUseStartupScript controls whether GCE instances pass the node bootstrap script via
+	// the "startup-script" metadata key instead of "user-data" (cloud-init).
+	// When unset, kOps defaults to "startup-script" unless the instance group configures
+	// additionalUserData (which requires "user-data"). Set to false to force "user-data".
 	// +k8s:conversion-gen=false
 	GCEUseStartupScript *bool `json:"gceUseStartupScript,omitempty"`
 	// AWSBinariesLocation is the location of the AWS cloud provider binaries.
