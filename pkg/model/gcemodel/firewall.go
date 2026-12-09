@@ -178,7 +178,11 @@ func (b *FirewallModelBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 			Lifecycle:  b.Lifecycle,
 			Network:    network,
 			SourceTags: sets.New(b.GCETagForRole(kops.InstanceGroupRoleNode)),
-			TargetTags: sets.New(b.GCETagsForAPIServerTargets()...).Insert(b.GCETagForRole("Master")),
+			// Instances whose API server only serves the scheduler or controller-manager beside
+			// them carry no API server tag, but nodes still have to reach them: for the kubelet
+			// and metrics ports, and for the replies to webhook and aggregated API calls that
+			// tunnelling CNIs (VXLAN, Geneve, IPIP) send as new flows.
+			TargetTags: sets.New(b.GCETagsForAPIServerTargets()...).Insert(b.GCETagForRole("Master")).Insert(b.GCETagsForLocalOnlyAPIServers()...),
 			Allowed:    sets.New(nodeToMasterAllowed...),
 		}
 		c.AddTask(t)
@@ -213,7 +217,7 @@ func (b *FirewallModelBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 				Lifecycle:    b.Lifecycle,
 				Network:      network,
 				SourceRanges: sets.New(b.Cluster.Spec.Networking.PodCIDR),
-				TargetTags:   sets.New(b.GCETagsForAPIServerTargets()...).Insert(b.GCETagForRole("Master")),
+				TargetTags:   sets.New(b.GCETagsForAPIServerTargets()...).Insert(b.GCETagForRole("Master")).Insert(b.GCETagsForLocalOnlyAPIServers()...),
 				Allowed:      sets.New(nodeToMasterAllowed...),
 			})
 		}

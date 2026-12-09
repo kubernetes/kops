@@ -404,7 +404,7 @@ resource "google_compute_firewall" "node-to-master-minimal-gce-multirole-example
   name        = "node-to-master-minimal-gce-multirole-example-com"
   network     = google_compute_network.minimal-gce-multirole-example-com.name
   source_tags = ["minimal-gce-multirole-example-com-k8s-io-role-node"]
-  target_tags = ["minimal-gce-multirole-example-com-k8s-io-role-apiserver", "minimal-gce-multirole-example-com-k8s-io-role-control-plane", "minimal-gce-multirole-example-com-k8s-io-role-master"]
+  target_tags = ["minimal-gce-multirole--oio03a-k8s-io-role-kubecontrollermanager", "minimal-gce-multirole-example-com-k8s-io-role-apiserver", "minimal-gce-multirole-example-com-k8s-io-role-control-plane", "minimal-gce-multirole-example-com-k8s-io-role-master", "minimal-gce-multirole-example-com-k8s-io-role-scheduler"]
 }
 
 resource "google_compute_firewall" "node-to-node-minimal-gce-multirole-example-com" {
