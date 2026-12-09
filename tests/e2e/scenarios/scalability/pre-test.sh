@@ -20,6 +20,11 @@ set -x
 # We need an instance group with a large single single node for addons such as prometheus, exec-service, etc.
 # In kubeup we used to call it heapster due to name of first addon, but now we call it addons.
 
+# The e2e suite starts no addons, and its pods crowd onto this node until the VPC CNI has no free pod address.
+if [[ "${CLOUD_PROVIDER}" == "aws" && "${SCALE_SCENARIO:-}" == "correctness" ]]; then
+  exit 0
+fi
+
 if [[ "${CLOUD_PROVIDER}" == "gce" ]]; then
   kops create instancegroup addons --edit=false --role node --zone us-east1-b \
     --machine-type="${ADDONS_NODE_SIZE:-c3-standard-22}"
