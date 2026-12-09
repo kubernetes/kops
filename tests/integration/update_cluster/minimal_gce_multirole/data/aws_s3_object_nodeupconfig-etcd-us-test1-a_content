@@ -202,4 +202,4 @@ etcdManifests:
 - memfs://tests/minimal-gce-multirole.example.com/manifests/etcd/events-etcd-us-test1-a.yaml
 multizone: true
 nodeTags: minimal-gce-multirole-example-com-k8s-io-role-node
-usesNoneDNS: false
+usesNoneDNS: true

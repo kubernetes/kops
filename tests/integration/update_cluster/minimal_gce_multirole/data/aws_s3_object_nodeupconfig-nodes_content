@@ -58,4 +58,4 @@ containerdConfig:
   version: 2.3.6
 multizone: true
 nodeTags: minimal-gce-multirole-example-com-k8s-io-role-node
-usesNoneDNS: false
+usesNoneDNS: true

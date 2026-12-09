@@ -140,7 +140,6 @@ CAs:
     9B7UD2ushcVFPtaeoL9Gfu8aY4KJBeqqg5ojl4qmRnThjw==
     -----END CERTIFICATE-----
 ClusterName: minimal-gce-multirole.example.com
-DNSZone: "1"
 FileAssets:
 - content: |
     apiVersion: kubescheduler.config.k8s.io/v1
@@ -203,4 +202,4 @@ nodeTags: minimal-gce-multirole-example-com-k8s-io-role-node
 staticManifests:
 - key: kube-apiserver-healthcheck
   path: manifests/static/kube-apiserver-healthcheck.yaml
-usesNoneDNS: false
+usesNoneDNS: true

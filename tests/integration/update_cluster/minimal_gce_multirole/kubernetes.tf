@@ -276,6 +276,30 @@ resource "google_compute_firewall" "https-api-minimal-gce-multirole-example-com"
   target_tags   = ["minimal-gce-multirole-example-com-k8s-io-role-apiserver", "minimal-gce-multirole-example-com-k8s-io-role-control-plane"]
 }
 
+resource "google_compute_firewall" "kops-controller-ipv6-minimal-gce-multirole-example-com" {
+  allow {
+    ports    = ["3988"]
+    protocol = "tcp"
+  }
+  disabled      = false
+  name          = "kops-controller-ipv6-minimal-gce-multirole-example-com"
+  network       = google_compute_network.minimal-gce-multirole-example-com.name
+  source_ranges = ["::/0"]
+  target_tags   = ["minimal-gce-multirole-example-com-k8s-io-role-control-plane"]
+}
+
+resource "google_compute_firewall" "kops-controller-minimal-gce-multirole-example-com" {
+  allow {
+    ports    = ["3988"]
+    protocol = "tcp"
+  }
+  disabled      = false
+  name          = "kops-controller-minimal-gce-multirole-example-com"
+  network       = google_compute_network.minimal-gce-multirole-example-com.name
+  source_ranges = ["0.0.0.0/0"]
+  target_tags   = ["minimal-gce-multirole-example-com-k8s-io-role-control-plane"]
+}
+
 resource "google_compute_firewall" "lb-health-checks-minimal-gce-multirole-example-com" {
   allow {
     protocol = "tcp"
@@ -529,6 +553,21 @@ resource "google_compute_forwarding_rule" "etcd-us-test1-minimal-gce-multirole-e
   name                  = "etcd-us-test1-minimal-gce-multirole-example-com"
   network               = google_compute_network.minimal-gce-multirole-example-com.name
   ports                 = ["4001", "4002"]
+  subnetwork            = google_compute_subnetwork.us-test1-minimal-gce-multirole-example-com.name
+}
+
+resource "google_compute_forwarding_rule" "kops-controller-us-test1-minimal-gce-multirole-example-com" {
+  backend_service = google_compute_region_backend_service.kops-controller-minimal-gce-multirole-example-com.id
+  ip_address      = google_compute_address.api-us-test1-minimal-gce-multirole-example-com.address
+  ip_protocol     = "TCP"
+  labels = {
+    "k8s-io-cluster-name" = "minimal-gce-multirole-example-com"
+    "name"                = "kops-controller-us-test1"
+  }
+  load_balancing_scheme = "INTERNAL"
+  name                  = "kops-controller-us-test1-minimal-gce-multirole-example-com"
+  network               = google_compute_network.minimal-gce-multirole-example-com.name
+  ports                 = ["3988"]
   subnetwork            = google_compute_subnetwork.us-test1-minimal-gce-multirole-example-com.name
 }
 

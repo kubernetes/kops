@@ -24,6 +24,7 @@ import (
 	kopsapi "k8s.io/kops/pkg/apis/kops"
 	"k8s.io/kops/pkg/apis/kops/validation"
 	"k8s.io/kops/pkg/featureflag"
+	"k8s.io/kops/pkg/testutils"
 	"k8s.io/kops/util/pkg/vfs"
 )
 
@@ -378,4 +379,113 @@ func expectErrorFromDeepValidate(t *testing.T, c *kopsapi.Cluster, groups []*kop
 	if !strings.Contains(actualMessage, message) {
 		t.Fatalf("Expected error %q, got %q", message, actualMessage)
 	}
+}
+
+// buildSplitControlPlaneGroups returns a control plane split into dedicated API server, etcd,
+// kube-controller-manager and kube-scheduler groups, plus a node group, all in one subnet.
+func buildSplitControlPlaneGroups(subnet string) []*kopsapi.InstanceGroup {
+	return []*kopsapi.InstanceGroup{
+		buildMinimalInstanceGroup("apiserver", kopsapi.InstanceGroupRoleAPIServer, subnet),
+		buildMinimalInstanceGroup("etcd", kopsapi.InstanceGroupRoleEtcd, subnet),
+		buildMinimalInstanceGroup("kcm", kopsapi.InstanceGroupRoleKubeControllerManager, subnet),
+		buildMinimalInstanceGroup("scheduler", kopsapi.InstanceGroupRoleScheduler, subnet),
+		buildMinimalNodeInstanceGroup(subnet),
+	}
+}
+
+// TestDeepValidate_KopsControllerServedWhereHosted checks that, once components are placed
+// explicitly, every group behind the kops-controller load balancer also runs kops-controller.
+// Otherwise nodes' bootstrap requests are sent to instances with nothing listening.
+func TestDeepValidate_KopsControllerServedWhereHosted(t *testing.T) {
+	complete := []kopsapi.ClusterComponent{
+		kopsapi.ClusterComponentKopsChannel,
+		kopsapi.ClusterComponentKopsController,
+		kopsapi.ClusterComponentCloudControllerManager,
+	}
+	build := func() []*kopsapi.InstanceGroup {
+		groups := buildSplitControlPlaneGroups("subnet-us-test-1a")
+		groups[0].Spec.HostedComponents = complete
+		return append(groups, buildMinimalInstanceGroup("external", kopsapi.InstanceGroupRoleAPIServer, "subnet-us-test-1a"))
+	}
+
+	t.Run("a second API server group serves the endpoint without hosting kops-controller", func(t *testing.T) {
+		c := buildDefaultCluster(t)
+		// The external group derives its served endpoints from its role, which includes
+		// kops-controller, but hosts nothing.
+		expectErrorFromDeepValidate(t, c, build(), "InstanceGroup \"external-subnet-us-test-1a\" serves the \"kops-controller\" endpoint but does not host the \"kops-controller\" component")
+	})
+
+	t.Run("the second group serves only the external API endpoint", func(t *testing.T) {
+		c := buildDefaultCluster(t)
+		groups := build()
+		groups[len(groups)-1].Spec.ServesWellKnownServices = []kopsapi.WellKnownService{kopsapi.WellKnownServiceKubeAPIServerExternal}
+		if err := validation.DeepValidate(c, groups, true, vfs.Context, nil); err != nil {
+			t.Fatalf("Expected no error from DeepValidate, got %v", err)
+		}
+	})
+}
+
+// TestDeepValidate_EtcdMemberGroups checks that etcd members are only placed on groups that run
+// etcd: only those groups are given the etcd certificates and keypairs.
+func TestDeepValidate_EtcdMemberGroups(t *testing.T) {
+	placeMembers := func(c *kopsapi.Cluster, instanceGroup string) {
+		for i := range c.Spec.EtcdClusters {
+			for j := range c.Spec.EtcdClusters[i].Members {
+				c.Spec.EtcdClusters[i].Members[j].InstanceGroup = new(instanceGroup)
+			}
+		}
+	}
+
+	t.Run("members on the etcd group", func(t *testing.T) {
+		c := buildDefaultCluster(t)
+		placeMembers(c, "etcd-subnet-us-test-1a")
+		if err := validation.DeepValidate(c, buildSplitControlPlaneGroups("subnet-us-test-1a"), true, vfs.Context, nil); err != nil {
+			t.Fatalf("Expected no error from DeepValidate, got %v", err)
+		}
+	})
+
+	t.Run("members on the API server group", func(t *testing.T) {
+		c := buildDefaultCluster(t)
+		placeMembers(c, "apiserver-subnet-us-test-1a")
+		expectErrorFromDeepValidate(t, c, buildSplitControlPlaneGroups("subnet-us-test-1a"), "is placed on InstanceGroup \"apiserver-subnet-us-test-1a\", which does not run etcd")
+	})
+}
+
+// TestDeepValidate_GCESplitControlPlaneRequiresNoneDNS checks that a GCE control plane without a
+// ControlPlane group uses topology.dns.type=None. On GCE nodes find kops-controller through a
+// DNS record that only dns-controller publishes, and dns-controller only runs on ControlPlane
+// instances, so with DNS the nodes could never join.
+func TestDeepValidate_GCESplitControlPlaneRequiresNoneDNS(t *testing.T) {
+	build := func(dns kopsapi.DNSType) *kopsapi.Cluster {
+		c := testutils.BuildMinimalClusterGCE("testcluster.test.com", "testproject")
+		c.Spec.Networking.Topology.DNS = dns
+		return c
+	}
+	groups := buildSplitControlPlaneGroups("us-test1-a")
+
+	t.Run("public DNS", func(t *testing.T) {
+		err := validation.DeepValidate(build(kopsapi.DNSTypePublic), groups, false, vfs.Context, nil)
+		if err == nil || !strings.Contains(err.Error(), "requires spec.networking.topology.dns.type=None") {
+			t.Fatalf("Expected the DNS error from DeepValidate, got %v", err)
+		}
+	})
+
+	t.Run("no DNS", func(t *testing.T) {
+		if err := validation.DeepValidate(build(kopsapi.DNSTypeNone), groups, false, vfs.Context, nil); err != nil {
+			t.Fatalf("Expected no error from DeepValidate, got %v", err)
+		}
+	})
+
+	t.Run("a ControlPlane group runs dns-controller", func(t *testing.T) {
+		withControlPlane := []*kopsapi.InstanceGroup{
+			buildMinimalInstanceGroup("master", kopsapi.InstanceGroupRoleControlPlane, "us-test1-a"),
+			buildMinimalNodeInstanceGroup("us-test1-a"),
+		}
+		// The minimal fixture fails later checks (its ControlPlane group is not an etcd member);
+		// what matters is that the DNS rule does not fire.
+		err := validation.DeepValidate(build(kopsapi.DNSTypePublic), withControlPlane, false, vfs.Context, nil)
+		if err != nil && strings.Contains(err.Error(), "topology.dns.type=None") {
+			t.Fatalf("Expected no DNS error from DeepValidate, got %v", err)
+		}
+	})
 }

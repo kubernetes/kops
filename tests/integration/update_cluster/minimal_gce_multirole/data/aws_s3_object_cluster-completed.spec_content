@@ -41,7 +41,6 @@ spec:
       version: 1.5.1
     sandboxImage: registry.k8s.io/pause:3.10.1
     version: 2.3.6
-  dnsZone: "1"
   etcdClusters:
   - backups:
       backupStore: memfs://tests/minimal-gce-multirole.example.com/backups/etcd/main
@@ -65,8 +64,6 @@ spec:
     memoryRequest: 100Mi
     name: events
     version: 3.5.35
-  externalDns:
-    provider: dns-controller
   iam:
     legacy: false
   keyStore: memfs://tests/minimal-gce-multirole.example.com/pki
@@ -208,4 +205,4 @@ spec:
     type: Private
   topology:
     dns:
-      type: Public
+      type: None

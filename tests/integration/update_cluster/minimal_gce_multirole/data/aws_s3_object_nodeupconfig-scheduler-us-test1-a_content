@@ -147,7 +147,6 @@ ControlPlaneConfig:
     leaderElection:
       leaderElect: true
     logLevel: 2
-DNSZone: "1"
 FileAssets:
 - content: |
     apiVersion: kubescheduler.config.k8s.io/v1
@@ -212,4 +211,4 @@ nodeTags: minimal-gce-multirole-example-com-k8s-io-role-node
 staticManifests:
 - key: kube-apiserver-healthcheck
   path: manifests/static/kube-apiserver-healthcheck.yaml
-usesNoneDNS: false
+usesNoneDNS: true

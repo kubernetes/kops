@@ -52,7 +52,7 @@ spec:
       type: Private
   topology:
     dns:
-      type: Public
+      type: None
 
 ---
 # The externally reachable API servers: the only group behind the public load balancer.

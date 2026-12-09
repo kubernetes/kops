@@ -19,6 +19,7 @@ package validation
 import (
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 
 	"github.com/blang/semver/v4"
@@ -332,6 +333,20 @@ func DeepValidate(c *kops.Cluster, groups []*kops.InstanceGroup, strict bool, vf
 		return err
 	}
 
+	if err := validateEtcdMemberGroups(c, groups); err != nil {
+		return err
+	}
+
+	// On GCE, nodes find kops-controller (and, without a load balancer for the internal API,
+	// the API server) through DNS records that only dns-controller publishes, and dns-controller
+	// only runs on ControlPlane instances. A control plane split into separate instance groups
+	// therefore has nowhere to run it, and nodes could never join. With
+	// topology.dns.type=None nothing needs publishing: nodes reach the API server and
+	// kops-controller through load balancers.
+	if c.GetCloudProvider() == kops.CloudProviderGCE && controlPlaneGroupCount == 0 && c.PublishesDNSRecords() {
+		return fmt.Errorf("on GCE, a control plane without a ControlPlane InstanceGroup requires spec.networking.topology.dns.type=None, because dns-controller only runs on ControlPlane instances")
+	}
+
 	for _, g := range groups {
 		errs := CrossValidateInstanceGroup(g, c, cloud, strict)
 
@@ -442,5 +457,42 @@ func validateHostedComponentCoverage(c *kops.Cluster, groups []*kops.InstanceGro
 		}
 	}
 
+	// Nodes bootstrap through the kops-controller endpoint, whose load balancer routes to the
+	// instance groups that serve it. Each of those must also run kops-controller, or the load
+	// balancer sends bootstrap requests to instances with nothing listening.
+	for _, g := range groups {
+		if g.ServesWellKnownService(kops.WellKnownServiceKopsController) &&
+			!slices.Contains(g.Spec.HostedComponents, kops.ClusterComponentKopsController) {
+			return fmt.Errorf("InstanceGroup %q serves the %q endpoint but does not host the %q component; add it to spec.hostedComponents, or set spec.servesWellKnownServices so that it does not serve the endpoint",
+				g.Name, kops.WellKnownServiceKopsController, kops.ClusterComponentKopsController)
+		}
+	}
+
+	return nil
+}
+
+// validateEtcdMemberGroups checks that every etcd member is placed on an instance group that
+// runs etcd. Membership decides where nodeup runs etcd-manager, but the etcd certificates and
+// keypairs are only provided to instance groups whose role runs etcd, so a member on any other
+// group could never start.
+func validateEtcdMemberGroups(c *kops.Cluster, groups []*kops.InstanceGroup) error {
+	byName := make(map[string]*kops.InstanceGroup, len(groups))
+	for _, g := range groups {
+		byName[g.Name] = g
+	}
+	for _, etcdCluster := range c.Spec.EtcdClusters {
+		for _, member := range etcdCluster.Members {
+			name := fi.ValueOf(member.InstanceGroup)
+			g, found := byName[name]
+			if !found {
+				// A missing instance group is reported elsewhere.
+				continue
+			}
+			if !g.RunsEtcd() {
+				return fmt.Errorf("etcd cluster %q member %q is placed on InstanceGroup %q, which does not run etcd; use an InstanceGroup with the Etcd or ControlPlane role",
+					etcdCluster.Name, member.Name, name)
+			}
+		}
+	}
 	return nil
 }
