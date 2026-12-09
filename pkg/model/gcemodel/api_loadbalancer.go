@@ -43,23 +43,23 @@ var _ fi.CloudupModelBuilder = &APILoadBalancerBuilder{}
 // and creates an IP address and forwarding rule pointing to that target pool.
 func (b *APILoadBalancerBuilder) createPublicLB(c *fi.CloudupModelBuilderContext) error {
 	healthCheck := &gcetasks.HTTPHealthcheck{
-		Name:        s(b.NameForHealthcheck("api")),
-		Port:        i64(wellknownports.KubeAPIServerHealthCheck),
-		RequestPath: s("/healthz"),
+		Name:        new(b.NameForHealthcheck("api")),
+		Port:        new(int64(wellknownports.KubeAPIServerHealthCheck)),
+		RequestPath: new("/healthz"),
 		Lifecycle:   b.Lifecycle,
 	}
 	c.AddTask(healthCheck)
 
 	// TODO: point target pool to instance group managers, as done in internal LB.
 	targetPool := &gcetasks.TargetPool{
-		Name:        s(b.NameForTargetPool("api")),
+		Name:        new(b.NameForTargetPool("api")),
 		HealthCheck: healthCheck,
 		Lifecycle:   b.Lifecycle,
 	}
 	c.AddTask(targetPool)
 
 	poolHealthCheck := &gcetasks.PoolHealthCheck{
-		Name:        s(b.NameForPoolHealthcheck("api")),
+		Name:        new(b.NameForPoolHealthcheck("api")),
 		Healthcheck: healthCheck,
 		Pool:        targetPool,
 		Lifecycle:   b.Lifecycle,
@@ -67,7 +67,7 @@ func (b *APILoadBalancerBuilder) createPublicLB(c *fi.CloudupModelBuilderContext
 	c.AddTask(poolHealthCheck)
 
 	ipAddress := &gcetasks.Address{
-		Name: s(b.NameForIPAddress("api")),
+		Name: new(b.NameForIPAddress("api")),
 
 		Lifecycle:         b.Lifecycle,
 		WellKnownServices: []wellknownservices.WellKnownService{wellknownservices.KubeAPIServer},
@@ -77,13 +77,13 @@ func (b *APILoadBalancerBuilder) createPublicLB(c *fi.CloudupModelBuilderContext
 	clusterLabel := gce.LabelForCluster(b.ClusterName())
 
 	c.AddTask(&gcetasks.ForwardingRule{
-		Name:                s(b.NameForForwardingRule("api")),
+		Name:                new(b.NameForForwardingRule("api")),
 		Lifecycle:           b.Lifecycle,
-		PortRange:           s(strconv.Itoa(wellknownports.KubeAPIServer) + "-" + strconv.Itoa(wellknownports.KubeAPIServer)),
+		PortRange:           new(strconv.Itoa(wellknownports.KubeAPIServer) + "-" + strconv.Itoa(wellknownports.KubeAPIServer)),
 		TargetPool:          targetPool,
 		IPAddress:           ipAddress,
 		IPProtocol:          "TCP",
-		LoadBalancingScheme: s("EXTERNAL"),
+		LoadBalancingScheme: new("EXTERNAL"),
 		Labels: map[string]string{
 			clusterLabel.Key: clusterLabel.Value,
 			"name":           "api",
@@ -110,7 +110,7 @@ func (b *APILoadBalancerBuilder) addFirewallRules(c *fi.CloudupModelBuilderConte
 
 		if b.NetworkingIsIPAlias() {
 			c.AddTask(&gcetasks.FirewallRule{
-				Name:         s(b.NameForFirewallRule("pod-cidrs-to-https-api")),
+				Name:         new(b.NameForFirewallRule("pod-cidrs-to-https-api")),
 				Lifecycle:    b.Lifecycle,
 				Network:      network,
 				Family:       gcetasks.AddressFamilyIPv4, // ip alias is always ipv4
@@ -151,7 +151,7 @@ func (b *APILoadBalancerBuilder) createInternalLB(c *fi.CloudupModelBuilderConte
 	clusterLabel := gce.LabelForCluster(b.ClusterName())
 
 	hc := &gcetasks.HealthCheck{
-		Name:      s(b.NameForHealthCheck("api")),
+		Name:      new(b.NameForHealthCheck("api")),
 		Port:      wellknownports.KubeAPIServer,
 		Protocol:  gcetasks.HealthCheckProtocolTCP,
 		Lifecycle: b.Lifecycle,
@@ -194,11 +194,11 @@ func (b *APILoadBalancerBuilder) createInternalLB(c *fi.CloudupModelBuilderConte
 		}
 	}
 	backendService := &gcetasks.BackendService{
-		Name:                  s(b.NameForBackendService("api")),
-		Protocol:              s("TCP"),
+		Name:                  new(b.NameForBackendService("api")),
+		Protocol:              new("TCP"),
 		HealthChecks:          []*gcetasks.HealthCheck{hc},
 		Lifecycle:             b.Lifecycle,
-		LoadBalancingScheme:   s("INTERNAL"),
+		LoadBalancingScheme:   new("INTERNAL"),
 		InstanceGroupManagers: apiIGMs,
 	}
 	c.AddTask(backendService)
@@ -207,18 +207,18 @@ func (b *APILoadBalancerBuilder) createInternalLB(c *fi.CloudupModelBuilderConte
 	kopsControllerBS := backendService
 	if b.HasAPIServerOnlyInstanceGroups() || b.HasEtcdOnlyInstanceGroups() {
 		controlPlaneHC := &gcetasks.HealthCheck{
-			Name:      s(b.NameForHealthCheck("kops-controller")),
+			Name:      new(b.NameForHealthCheck("kops-controller")),
 			Port:      wellknownports.KopsControllerPort,
 			Protocol:  gcetasks.HealthCheckProtocolSSL,
 			Lifecycle: b.Lifecycle,
 		}
 		c.AddTask(controlPlaneHC)
 		kopsControllerBS = &gcetasks.BackendService{
-			Name:                  s(b.NameForBackendService("kops-controller")),
-			Protocol:              s("TCP"),
+			Name:                  new(b.NameForBackendService("kops-controller")),
+			Protocol:              new("TCP"),
 			HealthChecks:          []*gcetasks.HealthCheck{controlPlaneHC},
 			Lifecycle:             b.Lifecycle,
-			LoadBalancingScheme:   s("INTERNAL"),
+			LoadBalancingScheme:   new("INTERNAL"),
 			InstanceGroupManagers: kopsControllerIGMs,
 		}
 		c.AddTask(kopsControllerBS)
@@ -242,9 +242,9 @@ func (b *APILoadBalancerBuilder) createInternalLB(c *fi.CloudupModelBuilderConte
 		}
 
 		ipAddress := &gcetasks.Address{
-			Name:          s(b.NameForIPAddress("api-" + sn.Name)),
-			IPAddressType: s("INTERNAL"),
-			Purpose:       s("SHARED_LOADBALANCER_VIP"),
+			Name:          new(b.NameForIPAddress("api-" + sn.Name)),
+			IPAddressType: new("INTERNAL"),
+			Purpose:       new("SHARED_LOADBALANCER_VIP"),
 			Subnetwork:    subnet,
 
 			WellKnownServices: []wellknownservices.WellKnownService{wellknownservices.KubeAPIServer},
@@ -253,13 +253,13 @@ func (b *APILoadBalancerBuilder) createInternalLB(c *fi.CloudupModelBuilderConte
 		c.AddTask(ipAddress)
 
 		c.AddTask(&gcetasks.ForwardingRule{
-			Name:                s(b.NameForForwardingRule("api-" + sn.Name)),
+			Name:                new(b.NameForForwardingRule("api-" + sn.Name)),
 			Lifecycle:           b.Lifecycle,
 			BackendService:      backendService,
 			Ports:               []string{strconv.Itoa(wellknownports.KubeAPIServer)},
 			IPAddress:           ipAddress,
 			IPProtocol:          "TCP",
-			LoadBalancingScheme: s("INTERNAL"),
+			LoadBalancingScheme: new("INTERNAL"),
 			Network:             network,
 			Subnetwork:          subnet,
 			Labels: map[string]string{
@@ -271,13 +271,13 @@ func (b *APILoadBalancerBuilder) createInternalLB(c *fi.CloudupModelBuilderConte
 			ipAddress.WellKnownServices = append(ipAddress.WellKnownServices, wellknownservices.KopsController)
 
 			fr := &gcetasks.ForwardingRule{
-				Name:                s(b.NameForForwardingRule("kops-controller-" + sn.Name)),
+				Name:                new(b.NameForForwardingRule("kops-controller-" + sn.Name)),
 				Lifecycle:           b.Lifecycle,
 				BackendService:      kopsControllerBS,
 				Ports:               []string{strconv.Itoa(wellknownports.KopsControllerPort)},
 				IPAddress:           ipAddress,
 				IPProtocol:          "TCP",
-				LoadBalancingScheme: s("INTERNAL"),
+				LoadBalancingScheme: new("INTERNAL"),
 				Network:             network,
 				Subnetwork:          subnet,
 				Labels: map[string]string{
@@ -295,23 +295,23 @@ func (b *APILoadBalancerBuilder) createInternalLB(c *fi.CloudupModelBuilderConte
 			etcdBS := kopsControllerBS
 			if b.HasEtcdOnlyInstanceGroups() {
 				etcdBS = &gcetasks.BackendService{
-					Name:                  s(b.NameForBackendService("cilium-etcd")),
-					Protocol:              s("TCP"),
+					Name:                  new(b.NameForBackendService("cilium-etcd")),
+					Protocol:              new("TCP"),
 					HealthChecks:          []*gcetasks.HealthCheck{hc},
 					Lifecycle:             b.Lifecycle,
-					LoadBalancingScheme:   s("INTERNAL"),
+					LoadBalancingScheme:   new("INTERNAL"),
 					InstanceGroupManagers: etcdIGMs,
 				}
 				c.AddTask(etcdBS)
 			}
 			c.AddTask(&gcetasks.ForwardingRule{
-				Name:                s(b.NameForForwardingRule("cilium-etcd-" + sn.Name)),
+				Name:                new(b.NameForForwardingRule("cilium-etcd-" + sn.Name)),
 				Lifecycle:           b.Lifecycle,
 				BackendService:      etcdBS,
 				Ports:               []string{strconv.Itoa(wellknownports.EtcdCiliumClientPort)},
 				IPAddress:           ipAddress,
 				IPProtocol:          "TCP",
-				LoadBalancingScheme: s("INTERNAL"),
+				LoadBalancingScheme: new("INTERNAL"),
 				Network:             network,
 				Subnetwork:          subnet,
 				Labels: map[string]string{
@@ -336,8 +336,8 @@ func (b *APILoadBalancerBuilder) createInternalLB(c *fi.CloudupModelBuilderConte
 // like the tasks of the other phases, to be linked to without being changed.
 func (b *APILoadBalancerBuilder) linkToInstanceGroupManager(c *fi.CloudupModelBuilderContext, ig *kops.InstanceGroup, zone string) *gcetasks.InstanceGroupManager {
 	igm := &gcetasks.InstanceGroupManager{
-		Name: s(gce.NameForInstanceGroupManager(b.Cluster.ObjectMeta.Name, ig.ObjectMeta.Name, zone)),
-		Zone: s(zone),
+		Name: new(gce.NameForInstanceGroupManager(b.Cluster.ObjectMeta.Name, ig.ObjectMeta.Name, zone)),
+		Zone: new(zone),
 	}
 	if !slices.ContainsFunc(b.InstanceGroups, func(updating *kops.InstanceGroup) bool { return updating.Name == ig.Name }) {
 		c.AddTask(igm)
@@ -350,7 +350,7 @@ func (b *APILoadBalancerBuilder) linkToInstanceGroupManager(c *fi.CloudupModelBu
 func (b *APILoadBalancerBuilder) createEtcdInternalLB(c *fi.CloudupModelBuilderContext, etcdIGMs []*gcetasks.InstanceGroupManager) error {
 	clusterLabel := gce.LabelForCluster(b.ClusterName())
 	main_hc := &gcetasks.HealthCheck{
-		Name:      s(b.NameForHealthCheck("etcd-main")),
+		Name:      new(b.NameForHealthCheck("etcd-main")),
 		Port:      wellknownports.EtcdMainClientPort,
 		Protocol:  gcetasks.HealthCheckProtocolTCP,
 		Lifecycle: b.Lifecycle,
@@ -368,11 +368,11 @@ func (b *APILoadBalancerBuilder) createEtcdInternalLB(c *fi.CloudupModelBuilderC
 	   c.AddTask(event_hc)
 	*/
 	bs := &gcetasks.BackendService{
-		Name:                  s(b.NameForBackendService("etcd")),
-		Protocol:              s("TCP"),
+		Name:                  new(b.NameForBackendService("etcd")),
+		Protocol:              new("TCP"),
 		HealthChecks:          []*gcetasks.HealthCheck{main_hc /*event_hc,*/},
 		Lifecycle:             b.Lifecycle,
-		LoadBalancingScheme:   s("INTERNAL"),
+		LoadBalancingScheme:   new("INTERNAL"),
 		InstanceGroupManagers: etcdIGMs,
 	}
 	c.AddTask(bs)
@@ -393,9 +393,9 @@ func (b *APILoadBalancerBuilder) createEtcdInternalLB(c *fi.CloudupModelBuilderC
 		}
 
 		ipAddress := &gcetasks.Address{
-			Name:          s(b.NameForIPAddress("etcd-" + sn.Name)),
-			IPAddressType: s("INTERNAL"),
-			Purpose:       s("SHARED_LOADBALANCER_VIP"),
+			Name:          new(b.NameForIPAddress("etcd-" + sn.Name)),
+			IPAddressType: new("INTERNAL"),
+			Purpose:       new("SHARED_LOADBALANCER_VIP"),
 			Subnetwork:    subnet,
 
 			WellKnownServices: []wellknownservices.WellKnownService{wellknownservices.EtcdMain},
@@ -403,13 +403,13 @@ func (b *APILoadBalancerBuilder) createEtcdInternalLB(c *fi.CloudupModelBuilderC
 		}
 		c.AddTask(ipAddress)
 		c.AddTask(&gcetasks.ForwardingRule{
-			Name:                s(b.NameForForwardingRule("etcd-" + sn.Name)),
+			Name:                new(b.NameForForwardingRule("etcd-" + sn.Name)),
 			Lifecycle:           b.Lifecycle,
 			BackendService:      bs,
 			Ports:               []string{strconv.Itoa(wellknownports.EtcdMainClientPort), strconv.Itoa(wellknownports.EtcdEventsClientPort)},
 			IPAddress:           ipAddress,
 			IPProtocol:          "TCP",
-			LoadBalancingScheme: s("INTERNAL"),
+			LoadBalancingScheme: new("INTERNAL"),
 			Network:             network,
 			Subnetwork:          subnet,
 			Labels: map[string]string{

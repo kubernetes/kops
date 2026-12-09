@@ -35,7 +35,7 @@ var _ fi.CloudupModelBuilder = &ServiceAccountsBuilder{}
 func (b *ServiceAccountsBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 	if b.Cluster.Spec.CloudProvider.GCE.ServiceAccount != "" {
 		serviceAccount := &gcetasks.ServiceAccount{
-			Name:      s("shared"),
+			Name:      new("shared"),
 			Email:     &b.Cluster.Spec.CloudProvider.GCE.ServiceAccount,
 			Shared:    new(true),
 			Lifecycle: b.Lifecycle,
@@ -100,12 +100,12 @@ func (b *ServiceAccountsBuilder) addInstanceGroupServiceAccountPermissions(c *fi
 	case kops.InstanceGroupRoleControlPlane:
 		// We reuse the GKE role
 		c.AddTask(&gcetasks.ProjectIAMBinding{
-			Name:      s("serviceaccount-control-plane"),
+			Name:      new("serviceaccount-control-plane"),
 			Lifecycle: b.Lifecycle,
 
-			Project:              s(b.ProjectID),
+			Project:              new(b.ProjectID),
 			MemberServiceAccount: serviceAccount,
-			Role:                 s("roles/container.serviceAgent"),
+			Role:                 new("roles/container.serviceAgent"),
 		})
 
 	case kops.InstanceGroupRoleNode:

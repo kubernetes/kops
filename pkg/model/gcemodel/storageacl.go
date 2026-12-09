@@ -66,11 +66,11 @@ func (b *StorageAclBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 			// but GCS doesn't seem to have a way to do subtrees (like AWS IAM does)
 			// Note this permission only lets us list objects, not read them
 			c.AddTask(&gcetasks.StorageBucketAcl{
-				Name:      s("serviceaccount-statestore-list"),
+				Name:      new("serviceaccount-statestore-list"),
 				Lifecycle: b.Lifecycle,
-				Bucket:    s(p.Bucket()),
-				Entity:    s("user-" + gceDefaultServiceAccount),
-				Role:      s("READER"),
+				Bucket:    new(p.Bucket()),
+				Entity:    new("user-" + gceDefaultServiceAccount),
+				Role:      new("READER"),
 			})
 		}
 
@@ -102,11 +102,11 @@ func (b *StorageAclBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 			klog.Warningf("adding bucket level write ACL to gs://%s to support etcd backup", bucket)
 
 			c.AddTask(&gcetasks.StorageBucketAcl{
-				Name:      s("serviceaccount-backup-readwrite-" + bucket),
+				Name:      new("serviceaccount-backup-readwrite-" + bucket),
 				Lifecycle: b.Lifecycle,
-				Bucket:    s(bucket),
-				Entity:    s("user-" + gceDefaultServiceAccount),
-				Role:      s("WRITER"),
+				Bucket:    new(bucket),
+				Entity:    new("user-" + gceDefaultServiceAccount),
+				Role:      new("WRITER"),
 			})
 		}
 
@@ -169,11 +169,11 @@ func (b *StorageAclBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 			klog.Warningf("adding bucket level write IAM for role %q to gs://%s to support etcd backup", role, bucket)
 
 			c.AddTask(&gcetasks.StorageBucketIAM{
-				Name:                 s("objectadmin-" + bucket + "-serviceaccount-" + nameForTask),
+				Name:                 new("objectadmin-" + bucket + "-serviceaccount-" + nameForTask),
 				Lifecycle:            b.Lifecycle,
-				Bucket:               s(bucket),
+				Bucket:               new(bucket),
 				MemberServiceAccount: serviceAccountRole.ServiceAccount,
-				Role:                 s("roles/storage.objectAdmin"),
+				Role:                 new("roles/storage.objectAdmin"),
 			})
 		}
 
@@ -205,11 +205,11 @@ func (b *StorageAclBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 			klog.Warningf("adding bucket level read IAM to gs://%s for role %q", bucket, role)
 
 			c.AddTask(&gcetasks.StorageBucketIAM{
-				Name:                 s("objectviewer-" + bucket + "-serviceaccount-" + nameForTask),
+				Name:                 new("objectviewer-" + bucket + "-serviceaccount-" + nameForTask),
 				Lifecycle:            b.Lifecycle,
-				Bucket:               s(bucket),
+				Bucket:               new(bucket),
 				MemberServiceAccount: serviceAccountRole.ServiceAccount,
-				Role:                 s("roles/storage.objectViewer"),
+				Role:                 new("roles/storage.objectViewer"),
 			})
 		}
 	}
