@@ -93,7 +93,10 @@ type NodeupModelContext struct {
 	MachineType       string
 }
 
-func (c NodeupModelContext) canSignCertificates() bool {
+// CanSignCertificates reports whether this instance signs its own certificates from the
+// keystore. Every control-plane-type instance does, including dedicated etcd, kube-scheduler
+// and kube-controller-manager instances; other instances get theirs from kops-controller.
+func (c NodeupModelContext) CanSignCertificates() bool {
 	if c.IsMaster || c.BootConfig.InstanceGroupRole.IsControlPlaneType() {
 		return true
 	}

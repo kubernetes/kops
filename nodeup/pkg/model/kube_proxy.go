@@ -75,7 +75,7 @@ func (b *KubeProxyBuilder) Build(c *fi.NodeupModelBuilderContext) error {
 		// instance, including dedicated etcd, kube-scheduler and kube-controller-manager
 		// instances, signs its own certificates from the keystore; those instances never
 		// bootstrap through kops-controller, so a bootstrap kubeconfig would never be written.
-		if b.canSignCertificates() {
+		if b.CanSignCertificates() {
 			kubeconfig = b.BuildIssuedKubeconfig("kube-proxy", nodetasks.PKIXName{CommonName: rbac.KubeProxy}, c)
 		} else {
 			kubeconfig, err = b.BuildBootstrapKubeconfig("kube-proxy", c)
