@@ -50,6 +50,7 @@ EOF
       --exclude "**/windows/**" \
       --exclude "**/*.docker_tag" \
       --exclude "**/*.spdx" \
+      --exclude "**/*.spdx3.json" \
       --exclude "**/*.tar" \
       --exclude "**/*.tar.gz" \
       | sed "s@files:@# kubernetes ${version}@g" >> "${REPO_ROOT}/pkg/assets/assetdata/k8s-${prefix}.yaml"
@@ -157,18 +158,12 @@ EOF
 
 # Generate k8s hashes.
 # The first argument is the major and minor version, the second is the maximum patch version.
-generate_k8s_hashes 1.25 16
-generate_k8s_hashes 1.26 15
-generate_k8s_hashes 1.27 16
-generate_k8s_hashes 1.28 15
-generate_k8s_hashes 1.29 15
-generate_k8s_hashes 1.30 14
-generate_k8s_hashes 1.31 14
 generate_k8s_hashes 1.32 13
 generate_k8s_hashes 1.33 13
-generate_k8s_hashes 1.34 11
-generate_k8s_hashes 1.35 8
-generate_k8s_hashes 1.36 4
+generate_k8s_hashes 1.34 13
+generate_k8s_hashes 1.35 12
+generate_k8s_hashes 1.36 8
+generate_k8s_hashes 1.37 4
 
 # Generate runc hashes.
 # The first argument is the major and minor version, the second is the maximum patch version.
