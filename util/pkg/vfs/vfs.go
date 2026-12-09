@@ -32,14 +32,7 @@ import (
 
 type VFS interface{}
 
-func IsDirectory(p Path) bool {
-	_, err := p.ReadDir()
-	return err == nil
-}
-
 type ACL interface{}
-
-type ACLOracle func(Path) (ACL, error)
 
 // Path is a path in the VFS space, which we can read, write, list etc
 type Path interface {

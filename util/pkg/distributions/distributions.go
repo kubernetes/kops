@@ -119,11 +119,6 @@ func (d *Distribution) HasDNF() bool {
 	}
 }
 
-// IsSystemd returns true if this distribution uses systemd
-func (d *Distribution) IsSystemd() bool {
-	return true
-}
-
 // DefaultUsers returns the name of the system users for this distribution
 func (d *Distribution) DefaultUsers() ([]string, error) {
 	switch d.project {
