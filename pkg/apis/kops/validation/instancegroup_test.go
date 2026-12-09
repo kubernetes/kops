@@ -1773,6 +1773,24 @@ func TestValidateInstanceGroupCompositeRoles(t *testing.T) {
 			ExpectedErrors: []string{"Unsupported value::spec.role"},
 		},
 		{
+			// Much of kOps matches a single-role value as a whole string, so a stray space
+			// would leave the group with no recognised role.
+			Description:    "trailing space is rejected",
+			Role:           "APIServer ",
+			ExpectedErrors: []string{"Invalid value::spec.role"},
+		},
+		{
+			Description:    "space after the separator is rejected",
+			Role:           "APIServer, Scheduler",
+			FeatureFlag:    true,
+			ExpectedErrors: []string{"Invalid value::spec.role"},
+		},
+		{
+			Description:    "trailing separator is rejected",
+			Role:           "APIServer,",
+			ExpectedErrors: []string{"Invalid value::spec.role"},
+		},
+		{
 			Description:    "empty role is still required",
 			Role:           "",
 			ExpectedErrors: []string{"Required value::spec.role"},

@@ -778,6 +778,18 @@ func validateInstanceGroupRoles(g *kops.InstanceGroup) field.ErrorList {
 		return allErrs
 	}
 
+	// Roles() tolerates stray spaces and empty entries, but much of kOps compares the role
+	// value directly (a single-role value is matched as a whole string, and the value is used
+	// in state-store paths), so "APIServer " or "APIServer," would be accepted here and then
+	// behave as no role at all. Require the plain form.
+	for _, entry := range strings.Split(string(g.Spec.Role), kops.RoleSeparator) {
+		if entry == "" || entry != strings.TrimSpace(entry) {
+			allErrs = append(allErrs, field.Invalid(rolePath, g.Spec.Role,
+				"must be a comma-separated list of roles with no spaces or empty entries, for example \"APIServer,Scheduler\""))
+			return allErrs
+		}
+	}
+
 	var supported []string
 	for _, role := range kops.AllInstanceGroupRoles {
 		supported = append(supported, string(role))
