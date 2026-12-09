@@ -65,12 +65,11 @@ func (b *NetworkModelBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 			region = b.Region
 		}
 		t := &gcetasks.Subnet{
-			Name:              b.LinkToSubnet(subnet).Name,
-			Network:           network,
-			Lifecycle:         b.Lifecycle,
-			Region:            new(region),
-			Shared:            new(sharedSubnet),
-			SecondaryIpRanges: make(map[string]string),
+			Name:      b.LinkToSubnet(subnet).Name,
+			Network:   network,
+			Lifecycle: b.Lifecycle,
+			Region:    new(region),
+			Shared:    new(sharedSubnet),
 		}
 
 		if subnet.CIDR != "" {
