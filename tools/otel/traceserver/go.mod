@@ -1,6 +1,6 @@
 module k8s.io/kops/tools/otel/traceserver
 
-go 1.27.4
+go 1.27.5
 
 replace k8s.io/kops => ../../..
 
