@@ -43,7 +43,7 @@ func (b *FirewallModelBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 
 	allProtocols := []string{"tcp", "udp", "icmp", "esp", "ah", "sctp"}
 
-	if b.NetworkingIsCalico() {
+	if b.NetworkingIsCalico() || b.NetworkingIsKubeRouter() {
 		allProtocols = append(allProtocols, "ipip")
 	}
 
@@ -144,12 +144,24 @@ func (b *FirewallModelBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 		fmt.Sprintf("tcp:%d", wellknownports.EtcdEventsMetricsPort),
 		fmt.Sprintf("tcp:%d", wellknownports.NodeExporterMetricsPort),
 	}
-	if b.NetworkingIsCalico() {
+	if b.NetworkingIsCalico() || b.NetworkingIsKubeRouter() {
 		nodeToMasterAllowed = append(nodeToMasterAllowed, "ipip")
 		nodeToMasterAllowed = append(nodeToMasterAllowed, fmt.Sprintf("tcp:%d", wellknownports.BGP))
 	}
+	if b.NetworkingIsFlannel() {
+		if b.Cluster.Spec.Networking.Flannel.Backend == "vxlan" {
+			nodeToMasterAllowed = append(nodeToMasterAllowed, fmt.Sprintf("udp:%d", wellknownports.VxlanUDP))
+		} else {
+			nodeToMasterAllowed = append(nodeToMasterAllowed, fmt.Sprintf("udp:%d", wellknownports.FlannelUDP))
+		}
+	}
 	if b.NetworkingIsCilium() {
-		nodeToMasterAllowed = append(nodeToMasterAllowed, fmt.Sprintf("udp:%d", wellknownports.VxlanUDP))
+		switch b.Cluster.Spec.Networking.Cilium.Tunnel {
+		case "vxlan":
+			nodeToMasterAllowed = append(nodeToMasterAllowed, fmt.Sprintf("udp:%d", wellknownports.VxlanUDP))
+		case "geneve":
+			nodeToMasterAllowed = append(nodeToMasterAllowed, fmt.Sprintf("udp:%d", wellknownports.GeneveUDP))
+		}
 		if model.UseCiliumEtcd(b.Cluster) {
 			nodeToMasterAllowed = append(nodeToMasterAllowed, fmt.Sprintf("tcp:%d", wellknownports.EtcdCiliumClientPort))
 		}
