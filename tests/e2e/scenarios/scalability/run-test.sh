@@ -286,6 +286,10 @@ else
 fi
 
 if [[ "${SCALE_SCENARIO:performance}" == "correctness" ]]; then
+  if [[ "${CLOUD_PROVIDER}" == "aws" ]]; then
+    # One API load balancer address: with three, a new e2e connection can reuse the source port of a live one and reset it.
+    create_args+=("--set spec.api.loadBalancer.subnets[0].name=us-east-2a")
+  fi
   TEST_PACKAGE_ARGS=()
   if [[ "${JOB_TYPE}" == "presubmit" && "${REPO_OWNER}/${REPO_NAME}" == "kubernetes/kubernetes" ]]; then
     TEST_PACKAGE_ARGS+=("--use-built-binaries=true")
