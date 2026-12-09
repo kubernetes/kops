@@ -17,9 +17,7 @@ limitations under the License.
 package dnsprovider
 
 import (
-	"fmt"
 	"io"
-	"os"
 	"sync"
 
 	"k8s.io/klog/v2"
@@ -60,50 +58,4 @@ func GetDnsProvider(name string, config io.Reader) (Interface, error) {
 		return nil, nil
 	}
 	return f(config)
-}
-
-// Returns a list of registered dns providers.
-func RegisteredDnsProviders() []string {
-	registeredProviders := make([]string, len(providers))
-	i := 0
-	for provider := range providers {
-		registeredProviders[i] = provider
-		i = i + 1
-	}
-	return registeredProviders
-}
-
-// InitDnsProvider creates an instance of the named DNS provider.
-func InitDnsProvider(name string, configFilePath string) (Interface, error) {
-	var dns Interface
-	var err error
-
-	if name == "" {
-		klog.Info("No DNS provider specified.")
-		return nil, nil
-	}
-
-	if configFilePath != "" {
-		var config *os.File
-		config, err = os.Open(configFilePath)
-		if err != nil {
-			return nil, fmt.Errorf("couldn't open DNS provider configuration %s: %#v", configFilePath, err)
-		}
-
-		defer config.Close()
-		dns, err = GetDnsProvider(name, config)
-	} else {
-		// Pass explicit nil so plugins can actually check for nil. See
-		// "Why is my nil error value not equal to nil?" in golang.org/doc/faq.
-		dns, err = GetDnsProvider(name, nil)
-	}
-
-	if err != nil {
-		return nil, fmt.Errorf("could not init DNS provider %q: %v", name, err)
-	}
-	if dns == nil {
-		return nil, fmt.Errorf("unknown DNS provider %q", name)
-	}
-
-	return dns, nil
 }
