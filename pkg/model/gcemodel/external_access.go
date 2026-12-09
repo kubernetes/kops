@@ -148,7 +148,7 @@ func (b *ExternalAccessModelBuilder) Build(c *fi.CloudupModelBuilderContext) err
 
 		if b.NetworkingIsIPAlias() {
 			c.AddTask(&gcetasks.FirewallRule{
-				Name:         s(b.NameForFirewallRule("pod-cidrs-to-https-api")),
+				Name:         new(b.NameForFirewallRule("pod-cidrs-to-https-api")),
 				Lifecycle:    b.Lifecycle,
 				Network:      network,
 				Family:       gcetasks.AddressFamilyIPv4, // ip alias is always ipv4

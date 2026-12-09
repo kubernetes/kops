@@ -57,7 +57,7 @@ func (b *FirewallModelBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 			b.GCETagForRole(kops.InstanceGroupRoleEtcd),
 		)
 		c.AddTask(&gcetasks.FirewallRule{
-			Name:      s(b.NameForFirewallRule("lb-health-checks")),
+			Name:      new(b.NameForFirewallRule("lb-health-checks")),
 			Lifecycle: b.Lifecycle,
 			Network:   network,
 			Family:    gcetasks.AddressFamilyIPv4,
@@ -81,7 +81,7 @@ func (b *FirewallModelBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 			return err
 		}
 		t := &gcetasks.FirewallRule{
-			Name:       s(b.NameForFirewallRule("node-to-node")),
+			Name:       new(b.NameForFirewallRule("node-to-node")),
 			Lifecycle:  b.Lifecycle,
 			Network:    network,
 			SourceTags: sets.New(b.GCETagForRole(kops.InstanceGroupRoleNode)),
@@ -104,7 +104,7 @@ func (b *FirewallModelBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 			b.GCETagForRole("Master"),
 		)
 		t := &gcetasks.FirewallRule{
-			Name:       s(b.NameForFirewallRule("master-to-master")),
+			Name:       new(b.NameForFirewallRule("master-to-master")),
 			Lifecycle:  b.Lifecycle,
 			Network:    network,
 			SourceTags: cpTags,
@@ -121,7 +121,7 @@ func (b *FirewallModelBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 			return err
 		}
 		t := &gcetasks.FirewallRule{
-			Name:       s(b.NameForFirewallRule("master-to-node")),
+			Name:       new(b.NameForFirewallRule("master-to-node")),
 			Lifecycle:  b.Lifecycle,
 			Network:    network,
 			SourceTags: sets.New(b.GCETagsForAPIServerTargets()...).Insert(b.GCETagForRole("Master")),
@@ -162,7 +162,7 @@ func (b *FirewallModelBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 			return err
 		}
 		t := &gcetasks.FirewallRule{
-			Name:       s(b.NameForFirewallRule("node-to-master")),
+			Name:       new(b.NameForFirewallRule("node-to-master")),
 			Lifecycle:  b.Lifecycle,
 			Network:    network,
 			SourceTags: sets.New(b.GCETagForRole(kops.InstanceGroupRoleNode)),
@@ -232,7 +232,7 @@ func (b *GCEModelContext) AddFirewallRulesTasks(c *fi.CloudupModelBuilderContext
 	}
 
 	ipv4 := *rule
-	ipv4.Name = s(b.NameForFirewallRule(name))
+	ipv4.Name = new(b.NameForFirewallRule(name))
 	ipv4.Family = gcetasks.AddressFamilyIPv4
 	if len(ipv4.SourceTags) == 0 {
 		ipv4.SourceRanges = ipv4SourceRanges
@@ -246,7 +246,7 @@ func (b *GCEModelContext) AddFirewallRulesTasks(c *fi.CloudupModelBuilderContext
 	c.AddTask(&ipv4)
 
 	ipv6 := *rule
-	ipv6.Name = s(b.NameForFirewallRule(name + "-ipv6"))
+	ipv6.Name = new(b.NameForFirewallRule(name + "-ipv6"))
 	ipv6.Family = gcetasks.AddressFamilyIPv6
 	if len(ipv6.SourceTags) == 0 {
 		ipv6.SourceRanges = ipv6SourceRanges

@@ -64,13 +64,13 @@ func (b *NetworkModelBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 			Name:              b.LinkToSubnet(subnet).Name,
 			Network:           network,
 			Lifecycle:         b.Lifecycle,
-			Region:            s(b.Region),
+			Region:            new(b.Region),
 			Shared:            new(sharedSubnet),
 			SecondaryIpRanges: make(map[string]string),
 		}
 
 		if subnet.CIDR != "" {
-			t.CIDR = s(subnet.CIDR)
+			t.CIDR = new(subnet.CIDR)
 		}
 
 		stackType := "IPV4_ONLY"
@@ -93,7 +93,7 @@ func (b *NetworkModelBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 			// services and pods draw from the secondary IP ranges.
 			// All the CIDRs must be valid RFC1918 IP addresses, which makes conversion from the "pure kubenet" 100.64.0.0 GCE range difficult
 
-			t.CIDR = s(subnet.CIDR)
+			t.CIDR = new(subnet.CIDR)
 			t.SecondaryIpRanges[b.NameForIPAliasRange("pods")] = b.Cluster.Spec.Networking.PodCIDR
 			t.SecondaryIpRanges[b.NameForIPAliasRange("services")] = b.Cluster.Spec.Networking.ServiceClusterIPRange
 		}
@@ -143,12 +143,12 @@ func (b *NetworkModelBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 				return nil
 			}
 			r := &gcetasks.Router{
-				Name:                          s(b.NameForRouter("nat")),
+				Name:                          new(b.NameForRouter("nat")),
 				Lifecycle:                     b.Lifecycle,
 				Network:                       network,
-				Region:                        s(b.Region),
-				NATIPAllocationOption:         s(gcetasks.NATIPAllocationOptionAutoOnly),
-				SourceSubnetworkIPRangesToNAT: s(gcetasks.SourceSubnetworkIPRangesSpecificSubnets),
+				Region:                        new(b.Region),
+				NATIPAllocationOption:         new(gcetasks.NATIPAllocationOptionAutoOnly),
+				SourceSubnetworkIPRangesToNAT: new(gcetasks.SourceSubnetworkIPRangesSpecificSubnets),
 				Subnetworks:                   subnetworks,
 			}
 			c.AddTask(r)

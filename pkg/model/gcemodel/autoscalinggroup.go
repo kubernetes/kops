@@ -95,14 +95,14 @@ func (b *AutoscalingGroupModelBuilder) buildInstanceTemplate(c *fi.CloudupModelB
 		}
 
 		t := &gcetasks.InstanceTemplate{
-			Name:           s(name),
-			NamePrefix:     s(namePrefix),
+			Name:           new(name),
+			NamePrefix:     new(namePrefix),
 			Lifecycle:      b.Lifecycle,
 			Network:        network,
-			MachineType:    s(ig.Spec.MachineType),
-			BootDiskType:   s(volumeType),
-			BootDiskSizeGB: i64(int64(volumeSize)),
-			BootDiskImage:  s(ig.Spec.Image),
+			MachineType:    new(ig.Spec.MachineType),
+			BootDiskType:   new(volumeType),
+			BootDiskSizeGB: new(int64(volumeSize)),
+			BootDiskImage:  new(ig.Spec.Image),
 
 			Preemptible:          new(fi.ValueOf(ig.Spec.GCPProvisioningModel) == "SPOT"),
 			GCPProvisioningModel: ig.Spec.GCPProvisioningModel,
@@ -122,10 +122,10 @@ func (b *AutoscalingGroupModelBuilder) buildInstanceTemplate(c *fi.CloudupModelB
 		}
 
 		if volumeIops > 0 {
-			t.BootDiskIOPS = i64(int64(volumeIops))
+			t.BootDiskIOPS = new(int64(volumeIops))
 		}
 		if volumeThroughput > 0 {
-			t.BootDiskThroughput = i64(int64(volumeThroughput))
+			t.BootDiskThroughput = new(int64(volumeThroughput))
 		}
 
 		if startupScript != nil {
@@ -380,12 +380,12 @@ func (b *AutoscalingGroupModelBuilder) Build(c *fi.CloudupModelBuilderContext) e
 			name := gce.NameForInstanceGroupManager(b.Cluster.ObjectMeta.Name, ig.ObjectMeta.Name, zone)
 
 			t := &gcetasks.InstanceGroupManager{
-				Name:                        s(name),
+				Name:                        new(name),
 				Lifecycle:                   b.Lifecycle,
-				Zone:                        s(zone),
+				Zone:                        new(zone),
 				TargetSize:                  new(int64(targetSize)),
 				UpdatePolicy:                &gcetasks.UpdatePolicy{MinimalAction: "REPLACE", Type: "OPPORTUNISTIC"},
-				BaseInstanceName:            s(ig.ObjectMeta.Name),
+				BaseInstanceName:            new(ig.ObjectMeta.Name),
 				InstanceTemplate:            instanceTemplate,
 				ListManagedInstancesResults: "PAGINATED",
 			}

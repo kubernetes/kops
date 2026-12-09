@@ -33,14 +33,14 @@ type GCEModelContext struct {
 // LinkToNetwork returns the GCE Network object the cluster is located in
 func (c *GCEModelContext) LinkToNetwork() (*gcetasks.Network, error) {
 	if c.Cluster.Spec.Networking.NetworkID == "" {
-		return &gcetasks.Network{Name: s(c.SafeTruncatedClusterName())}, nil
+		return &gcetasks.Network{Name: new(c.SafeTruncatedClusterName())}, nil
 	}
 	name, project, err := gce.ParseNameAndProjectFromNetworkID(c.Cluster.Spec.Networking.NetworkID)
 	if err != nil {
 		return nil, err
 	}
 
-	network := &gcetasks.Network{Name: s(name)}
+	network := &gcetasks.Network{Name: new(name)}
 	if project != "" {
 		network.Project = &project
 	}
@@ -63,7 +63,7 @@ func (c *GCEModelContext) LinkToSubnet(subnet *kops.ClusterSubnetSpec) *gcetasks
 		name = gce.ClusterSuffixedName(subnet.Name, c.Cluster.ObjectMeta.Name, 63)
 	}
 
-	return &gcetasks.Subnet{Name: s(name)}
+	return &gcetasks.Subnet{Name: new(name)}
 }
 
 // SafeObjectName returns the object name and cluster name escaped for GCE
@@ -124,7 +124,7 @@ func (c *GCEModelContext) GCETagsForAPIServerTargets() []string {
 }
 
 func (c *GCEModelContext) LinkToTargetPool(id string) *gcetasks.TargetPool {
-	return &gcetasks.TargetPool{Name: s(c.NameForTargetPool(id))}
+	return &gcetasks.TargetPool{Name: new(c.NameForTargetPool(id))}
 }
 
 func (c *GCEModelContext) NameForTargetPool(id string) string {
@@ -177,7 +177,7 @@ func (c *GCEModelContext) LinkToServiceAccount(ig *kops.InstanceGroup) *gcetasks
 		// This is a legacy setting because the nodes & control-plane run under the same serviceaccount
 		klog.Warningf("using legacy spec.cloudProvider.gce.serviceAccount=%q setting", c.Cluster.Spec.CloudProvider.GCE.ServiceAccount)
 		return &gcetasks.ServiceAccount{
-			Name:   s("shared"),
+			Name:   new("shared"),
 			Email:  &c.Cluster.Spec.CloudProvider.GCE.ServiceAccount,
 			Shared: new(true),
 		}
@@ -205,5 +205,5 @@ func (c *GCEModelContext) LinkToServiceAccount(ig *kops.InstanceGroup) *gcetasks
 
 	email := accountID + "@" + projectID + ".iam.gserviceaccount.com"
 
-	return &gcetasks.ServiceAccount{Name: s(name), Email: s(email)}
+	return &gcetasks.ServiceAccount{Name: new(name), Email: new(email)}
 }
