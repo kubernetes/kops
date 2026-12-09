@@ -18,7 +18,6 @@ package mockcompute
 
 import (
 	"context"
-	"fmt"
 	"sync"
 
 	compute "google.golang.org/api/compute/v1"
@@ -81,24 +80,6 @@ func (c *instanceClient) Delete(project, zone, name string) (*compute.Operation,
 	return doneOperation(), nil
 }
 
-func (c *instanceClient) Get(project, zone, name string) (*compute.Instance, error) {
-	c.Lock()
-	defer c.Unlock()
-	zones, ok := c.instances[project]
-	if !ok {
-		return nil, notFoundError()
-	}
-	res, ok := zones[zone]
-	if !ok {
-		return nil, notFoundError()
-	}
-	igm, ok := res[name]
-	if !ok {
-		return nil, notFoundError()
-	}
-	return igm, nil
-}
-
 func (c *instanceClient) List(ctx context.Context, project, zone string, labels ...gce.Label) ([]*compute.Instance, error) {
 	c.Lock()
 	defer c.Unlock()
@@ -129,8 +110,4 @@ func hasLabels(instance *compute.Instance, labels []gce.Label) bool {
 		}
 	}
 	return true
-}
-
-func (c *instanceClient) SetMetadata(project, zone, name string, metadata *compute.Metadata) (*compute.Operation, error) {
-	return nil, fmt.Errorf("setmetadata unimplemented")
 }

@@ -26,7 +26,6 @@ import (
 
 type ComputeClient interface {
 	Projects() ProjectClient
-	Regions() RegionClient
 	Zones() ZoneClient
 	Networks() NetworkClient
 	Subnetworks() SubnetworkClient
@@ -64,12 +63,6 @@ func newComputeClientImpl(ctx context.Context) (*computeClientImpl, error) {
 func (c *computeClientImpl) Projects() ProjectClient {
 	return &projectClientImpl{
 		srv: c.srv.Projects,
-	}
-}
-
-func (c *computeClientImpl) Regions() RegionClient {
-	return &regionClientImpl{
-		srv: c.srv.Regions,
 	}
 }
 
@@ -181,28 +174,6 @@ var _ ProjectClient = (*projectClientImpl)(nil)
 
 func (c *projectClientImpl) Get(project string) (*compute.Project, error) {
 	return c.srv.Get(project).Do()
-}
-
-type RegionClient interface {
-	List(ctx context.Context, project string) ([]*compute.Region, error)
-}
-
-type regionClientImpl struct {
-	srv *compute.RegionsService
-}
-
-var _ RegionClient = (*regionClientImpl)(nil)
-
-func (c *regionClientImpl) List(ctx context.Context, project string) ([]*compute.Region, error) {
-	var regions []*compute.Region
-	err := c.srv.List(project).Pages(ctx, func(page *compute.RegionList) error {
-		regions = append(regions, page.Items...)
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return regions, nil
 }
 
 type ZoneClient interface {
@@ -407,7 +378,6 @@ type RegionHealthChecksClient interface {
 	Insert(project, region string, fr *compute.HealthCheck) (*compute.Operation, error)
 	Delete(project, region, name string) (*compute.Operation, error)
 	Get(project, region, name string) (*compute.HealthCheck, error)
-	List(ctx context.Context, project, region string) ([]*compute.HealthCheck, error)
 }
 
 type healthCheckClientImpl struct {
@@ -428,23 +398,11 @@ func (c *healthCheckClientImpl) Get(project, region, name string) (*compute.Heal
 	return c.srv.Get(project, region, name).Do()
 }
 
-func (c *healthCheckClientImpl) List(ctx context.Context, project, region string) ([]*compute.HealthCheck, error) {
-	var hcs []*compute.HealthCheck
-	if err := c.srv.List(project, region).Pages(ctx, func(p *compute.HealthCheckList) error {
-		hcs = append(hcs, p.Items...)
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	return hcs, nil
-}
-
 type HttpHealthChecksClient interface {
 	Insert(project string, fr *compute.HttpHealthCheck) (*compute.Operation, error)
 	Delete(project, name string) (*compute.Operation, error)
 	Update(project, name string, fr *compute.HttpHealthCheck) (*compute.Operation, error)
 	Get(project, name string) (*compute.HttpHealthCheck, error)
-	List(ctx context.Context, project string) ([]*compute.HttpHealthCheck, error)
 }
 
 type httpHealthCheckClientImpl struct {
@@ -467,17 +425,6 @@ func (c *httpHealthCheckClientImpl) Update(project, name string, fr *compute.Htt
 
 func (c *httpHealthCheckClientImpl) Get(project, name string) (*compute.HttpHealthCheck, error) {
 	return c.srv.Get(project, name).Do()
-}
-
-func (c *httpHealthCheckClientImpl) List(ctx context.Context, project string) ([]*compute.HttpHealthCheck, error) {
-	var hcs []*compute.HttpHealthCheck
-	if err := c.srv.List(project).Pages(ctx, func(p *compute.HttpHealthCheckList) error {
-		hcs = append(hcs, p.Items...)
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	return hcs, nil
 }
 
 type AddressClient interface {
@@ -604,11 +551,9 @@ func (c *routerClientImpl) List(ctx context.Context, project, region string) ([]
 
 type InstanceClient interface {
 	Insert(project, zone string, i *compute.Instance) (*compute.Operation, error)
-	Get(project, zone, name string) (*compute.Instance, error)
 	// List returns the instances in the zone that carry every given label.
 	List(ctx context.Context, project, zone string, labels ...Label) ([]*compute.Instance, error)
 	Delete(project, zone, name string) (*compute.Operation, error)
-	SetMetadata(project, zone, name string, metadata *compute.Metadata) (*compute.Operation, error)
 }
 
 type instanceClientImpl struct {
@@ -619,10 +564,6 @@ var _ InstanceClient = (*instanceClientImpl)(nil)
 
 func (c *instanceClientImpl) Insert(project, zone string, i *compute.Instance) (*compute.Operation, error) {
 	return c.srv.Insert(project, zone, i).Do()
-}
-
-func (c *instanceClientImpl) Get(project, zone, name string) (*compute.Instance, error) {
-	return c.srv.Get(project, zone, name).Do()
 }
 
 func (c *instanceClientImpl) List(ctx context.Context, project, zone string, labels ...Label) ([]*compute.Instance, error) {
@@ -647,10 +588,6 @@ func (c *instanceClientImpl) List(ctx context.Context, project, zone string, lab
 
 func (c *instanceClientImpl) Delete(project, zone, name string) (*compute.Operation, error) {
 	return c.srv.Delete(project, zone, name).Do()
-}
-
-func (c *instanceClientImpl) SetMetadata(project, zone, name string, metadata *compute.Metadata) (*compute.Operation, error) {
-	return c.srv.SetMetadata(project, zone, name, metadata).Do()
 }
 
 type InstanceTemplateClient interface {
