@@ -437,9 +437,9 @@ literals.
 
 - NVIDIA: the driver package and device-plugin image are constants in
   `pkg/apis/kops/containerdconfig.go`.
-- gVisor: the release tarball URLs and their sha512 checksums are constants in
-  `pkg/nodemodel/wellknownassets/gvisor.go`. Releases are listed under
-  `https://storage.googleapis.com/gvisor/releases/release/`; take the checksum from the
+- gVisor: the default release and its sha512 checksums are constants in
+  `pkg/nodemodel/wellknownassets/gvisor.go`; update them together. Releases are listed under
+  `https://storage.googleapis.com/gvisor/releases/release/`; take the checksums from the
   `gvisor.tar.zstd.sha512` file next to each tarball.
 
 Docker support has been removed; there is no docker version anywhere, despite `"docker"` still
