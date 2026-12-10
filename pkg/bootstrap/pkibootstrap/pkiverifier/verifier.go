@@ -44,19 +44,21 @@ import (
 )
 
 type verifier struct {
-	opt    pkibootstrap.Options
-	client client.Client
+	opt         pkibootstrap.Options
+	client      client.Client
+	replayCache *bootstrap.ReplayCache
 }
 
 // NewVerifier constructs a new verifier.
 func NewVerifier(options *pkibootstrap.Options, client client.Client) (bootstrap.Verifier, error) {
 	opt := *options
-	if opt.MaxTimeSkew == 0 {
+	if opt.MaxTimeSkew <= 0 {
 		opt.MaxTimeSkew = 300
 	}
 	return &verifier{
-		opt:    opt,
-		client: client,
+		opt:         opt,
+		client:      client,
+		replayCache: bootstrap.NewReplayCache(2*time.Duration(opt.MaxTimeSkew)*time.Second, 10000),
 	}, nil
 }
 
@@ -126,6 +128,16 @@ func (v *verifier) VerifyToken(ctx context.Context, rawRequest *http.Request, au
 		return nil, fmt.Errorf("failed to verify claim signature for node")
 	}
 
+	if v.replayCache != nil {
+		h := sha256.New()
+		h.Write(token.Data)
+		h.Write(token.Signature)
+		replayKey := fmt.Sprintf("%x", h.Sum(nil))
+		if !v.replayCache.CheckAndMark(replayKey) {
+			return nil, fmt.Errorf("replayed authorization token")
+		}
+	}
+
 	return result, nil
 }
 
@@ -172,10 +184,7 @@ func verifySignature(signingKey crypto.PublicKey, payload []byte, signature []by
 	attestHash := sha256.Sum256(payload)
 	switch signingKey := signingKey.(type) {
 	case *ecdsa.PublicKey:
-		klog.Infof("attestHash %x", attestHash)
-		klog.Infof("sig %x", signature)
 		return ecdsa.VerifyASN1(signingKey, attestHash[:], signature)
-
 	default:
 		klog.Warningf("key type %T not supported", signingKey)
 		return false

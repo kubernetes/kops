@@ -22,13 +22,24 @@ package capimanager
 import (
 	"context"
 	"fmt"
+	"strings"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/kops/pkg/nodeidentity/clusterapi"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
+
+// MachineProviderIDIndex is the field index key for Cluster API Machine spec.providerID.
+const MachineProviderIDIndex = "spec.providerID"
+
+var machineGVK = schema.GroupVersionKind{
+	Group:   "cluster.x-k8s.io",
+	Kind:    "Machine",
+	Version: "v1beta1",
+}
 
 type Manager struct {
 	kubeClient client.Client
@@ -40,23 +51,54 @@ func NewManager(kubeClient client.Client) *Manager {
 	}
 }
 
+// SetupFieldIndexer registers a field index on Cluster API v1beta1 Machine objects for spec.providerID.
+func SetupFieldIndexer(ctx context.Context, indexer client.FieldIndexer) error {
+	machine := &unstructured.Unstructured{}
+	machine.SetGroupVersionKind(machineGVK)
+	return indexer.IndexField(ctx, machine, MachineProviderIDIndex, func(obj client.Object) []string {
+		u, ok := obj.(*unstructured.Unstructured)
+		if !ok {
+			return nil
+		}
+		providerID, _, _ := unstructured.NestedString(u.Object, "spec", "providerID")
+		if providerID == "" {
+			return nil
+		}
+		return []string{providerID}
+	})
+}
+
+func isMissingIndexError(err error) bool {
+	if apierrors.IsBadRequest(err) {
+		return true
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "no index with name") ||
+		(strings.Contains(msg, "index with name") && strings.Contains(msg, "does not exist")) ||
+		strings.Contains(msg, "field label not supported")
+}
+
 // FindMachineByProviderID returns the Machine with the given spec.providerID, or nil if not found.
 // Machines belonging to CAPI clusters other than capiCluster are ignored; note that
 // capiCluster.Name is the Machine's spec.clusterName (for CAPG, the kOps cluster name escaped with
 // gce.SafeClusterName), not the kOps cluster name.
 func (m *Manager) FindMachineByProviderID(ctx context.Context, providerID string, capiCluster types.NamespacedName) (*clusterapi.Machine, error) {
-	// TODO: Can we build an index
-	// selector := client.MatchingFieldsSelector{
-	// 	Selector: fields.OneTermEqualSelector("spec.providerID", providerID),
-	// }
 	var machines unstructured.UnstructuredList
-	machines.SetGroupVersionKind(schema.GroupVersionKind{
-		Group:   "cluster.x-k8s.io",
-		Kind:    "Machine",
-		Version: "v1beta1",
-	})
-	if err := m.kubeClient.List(ctx, &machines, client.InNamespace(capiCluster.Namespace)); err != nil {
-		return nil, fmt.Errorf("error listing machines: %w", err)
+	machines.SetGroupVersionKind(machineGVK)
+	err := m.kubeClient.List(ctx, &machines,
+		client.InNamespace(capiCluster.Namespace),
+		client.MatchingFields{MachineProviderIDIndex: providerID},
+	)
+	if err != nil {
+		if ctx.Err() != nil || !isMissingIndexError(err) {
+			return nil, fmt.Errorf("error listing machines: %w", err)
+		}
+		// Fall back to a namespace-scoped scan when the client does not have the field index registered.
+		machines = unstructured.UnstructuredList{}
+		machines.SetGroupVersionKind(machineGVK)
+		if err := m.kubeClient.List(ctx, &machines, client.InNamespace(capiCluster.Namespace)); err != nil {
+			return nil, fmt.Errorf("error listing machines: %w", err)
+		}
 	}
 	var matches []*unstructured.Unstructured
 	for i := range machines.Items {

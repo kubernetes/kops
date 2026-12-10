@@ -38,6 +38,12 @@ const (
 	// KopsControllerPort is the port where kops-controller listens.
 	KopsControllerPort = 3988
 
+	// KopsControllerHealthCheck is the loopback port where kops-controller serves /healthz and /readyz.
+	KopsControllerHealthCheck = 4007
+
+	// KopsControllerMetricsPort is the loopback port where kops-controller serves Prometheus /metrics.
+	KopsControllerMetricsPort = 4008
+
 	// NodeLocalDNSHealthCheck is the port where the node-local-dns health check listens.
 	NodeLocalDNSHealthCheck = 3989
 

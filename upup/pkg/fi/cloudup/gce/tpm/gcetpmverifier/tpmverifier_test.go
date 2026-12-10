@@ -440,3 +440,38 @@ func TestVerifyTokenCAPI(t *testing.T) {
 		})
 	}
 }
+
+func TestVerifyTokenReplayRejection(t *testing.T) {
+	fake := defaultFakeComputeAPI(t)
+	verifier := newTestVerifier(t, fake)
+
+	body := []byte("test-request-body")
+	authToken := buildAuthToken(t, fake.signingKey, body)
+	req := httptest.NewRequest(http.MethodPost, "/bootstrap", nil)
+
+	if _, err := verifier.VerifyToken(context.Background(), req, authToken, body); err != nil {
+		t.Fatalf("first VerifyToken failed: %v", err)
+	}
+	if _, err := verifier.VerifyToken(context.Background(), req, authToken, body); err == nil {
+		t.Fatal("expected replayed token to be rejected")
+	}
+}
+
+func TestVerifyTokenNoNetworkInterfaces(t *testing.T) {
+	fake := defaultFakeComputeAPI(t)
+	fake.instance.NetworkInterfaces = nil
+	verifier := newTestVerifier(t, fake)
+
+	runVerify(t, verifier, fake.signingKey, "no network interface IP")
+}
+
+func TestVerifyTokenDefaultMaxTimeSkew(t *testing.T) {
+	fake := defaultFakeComputeAPI(t)
+	verifier := newTestVerifier(t, fake)
+	verifier.opt.MaxTimeSkew = 0
+
+	res := runVerify(t, verifier, fake.signingKey, "")
+	if res == nil || res.NodeName != testInstance {
+		t.Fatalf("expected valid verification with default MaxTimeSkew, got %+v", res)
+	}
+}

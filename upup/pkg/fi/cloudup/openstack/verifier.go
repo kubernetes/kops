@@ -22,6 +22,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -29,28 +30,36 @@ import (
 	"github.com/gophercloud/gophercloud/v2"
 	gos "github.com/gophercloud/gophercloud/v2/openstack"
 	"github.com/gophercloud/gophercloud/v2/openstack/compute/v2/servers"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
-	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/kubernetes"
-	restclient "k8s.io/client-go/rest"
-	"k8s.io/client-go/tools/clientcmd"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/klog/v2"
 	"k8s.io/kops/pkg/bootstrap"
 	"k8s.io/kops/pkg/wellknownports"
 	"k8s.io/kops/upup/pkg/fi/cloudup/openstack/openstackmetadata"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 type OpenStackVerifierOptions struct {
+	ClusterName string `json:"clusterName,omitempty"`
 }
 
 type openstackVerifier struct {
-	novaClient *gophercloud.ServiceClient
-	kubeClient *kubernetes.Clientset
+	clusterName string
+	getServer   func(ctx context.Context, serverID string) (*servers.Server, error)
+	kubeClient  client.Client
 }
 
 var _ bootstrap.Verifier = (*openstackVerifier)(nil)
 
-func NewOpenstackVerifier(opt *OpenStackVerifierOptions) (bootstrap.Verifier, error) {
+func NewOpenstackVerifier(ctx context.Context, opt *OpenStackVerifierOptions, kubeClient client.Client) (bootstrap.Verifier, error) {
+	if opt == nil || opt.ClusterName == "" {
+		return nil, fmt.Errorf("clusterName is required")
+	}
+	if kubeClient == nil {
+		return nil, fmt.Errorf("kubeClient is required")
+	}
+
 	env, err := gos.AuthOptionsFromEnv()
 	if err != nil {
 		return nil, err
@@ -73,7 +82,7 @@ func NewOpenstackVerifier(opt *OpenStackVerifierOptions) (bootstrap.Verifier, er
 	// node-controller should be able to renew it tokens against OpenStack API
 	env.AllowReauth = true
 
-	err = gos.Authenticate(context.TODO(), provider, env)
+	err = gos.Authenticate(ctx, provider, env)
 	if err != nil {
 		return nil, err
 	}
@@ -86,39 +95,13 @@ func NewOpenstackVerifier(opt *OpenStackVerifierOptions) (bootstrap.Verifier, er
 		return nil, fmt.Errorf("error building nova client: %v", err)
 	}
 
-	kubeClient, err := newClientSet()
-	if err != nil {
-		return nil, fmt.Errorf("error building kubernetes client: %w", err)
-	}
-
 	return &openstackVerifier{
-		novaClient: novaClient,
+		clusterName: opt.ClusterName,
+		getServer: func(ctx context.Context, serverID string) (*servers.Server, error) {
+			return servers.Get(ctx, novaClient, serverID).Extract()
+		},
 		kubeClient: kubeClient,
 	}, nil
-}
-
-func stringInSlice(a string, list []string) bool {
-	for _, b := range list {
-		if b == a {
-			return true
-		}
-	}
-	return false
-}
-
-func newClientSet() (*kubernetes.Clientset, error) {
-	config, err := readKubeConfig()
-	if err != nil {
-		return nil, err
-	}
-	return kubernetes.NewForConfig(config)
-}
-
-// readKubeConfig ...
-func readKubeConfig() (*restclient.Config, error) {
-	return clientcmd.NewNonInteractiveDeferredLoadingClientConfig(
-		clientcmd.NewDefaultClientConfigLoadingRules(),
-		&clientcmd.ConfigOverrides{}).ClientConfig()
 }
 
 func (o openstackVerifier) VerifyToken(ctx context.Context, rawRequest *http.Request, token string, body []byte) (*bootstrap.VerifyResult, error) {
@@ -127,9 +110,13 @@ func (o openstackVerifier) VerifyToken(ctx context.Context, rawRequest *http.Req
 	}
 	serverID := strings.TrimPrefix(token, openstackmetadata.OpenstackAuthenticationTokenPrefix)
 
-	instance, err := servers.Get(ctx, o.novaClient, serverID).Extract()
-	if err != nil {
+	instance, err := o.getServer(ctx, serverID)
+	if err != nil || instance == nil {
 		return nil, fmt.Errorf("failed to get info for server %q: %w", token, err)
+	}
+
+	if o.clusterName == "" || instance.Metadata[TagClusterName] != o.clusterName {
+		return nil, fmt.Errorf("server %q does not belong to cluster %q", serverID, o.clusterName)
 	}
 
 	var addrs []string
@@ -150,7 +137,7 @@ func (o openstackVerifier) VerifyToken(ctx context.Context, rawRequest *http.Req
 	if err != nil {
 		return nil, fmt.Errorf("invalid remote address %q: %v", rawRequest.RemoteAddr, err)
 	}
-	if !stringInSlice(requestAddr, addrs) {
+	if !slices.Contains(addrs, requestAddr) {
 		return nil, fmt.Errorf("authentication request address %q does not match server addresses %v", requestAddr, addrs)
 	}
 
@@ -158,11 +145,12 @@ func (o openstackVerifier) VerifyToken(ctx context.Context, rawRequest *http.Req
 	challengeEndpoint := net.JoinHostPort(requestAddr, strconv.Itoa(wellknownports.NodeupChallenge))
 
 	// check from kubernetes API does the instance already exist
-	_, err = o.kubeClient.CoreV1().Nodes().Get(ctx, instance.Name, v1.GetOptions{})
+	var existingNode corev1.Node
+	err = o.kubeClient.Get(ctx, types.NamespacedName{Name: instance.Name}, &existingNode)
 	if err == nil {
 		return nil, bootstrap.ErrAlreadyExists
 	}
-	if err != nil && !errors.IsNotFound(err) {
+	if !errors.IsNotFound(err) {
 		return nil, fmt.Errorf("got error while querying kubernetes api: %w", err)
 	}
 

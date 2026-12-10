@@ -19,6 +19,7 @@ package clusterapi
 import (
 	"context"
 	"fmt"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -29,7 +30,9 @@ import (
 	"k8s.io/kops/upup/pkg/fi/cloudup/gce"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/yaml"
 
 	capikops "k8s.io/kops/clusterapi/controlplane/kops/api/v1beta1"
@@ -43,19 +46,32 @@ func NewClusterReconciler(mgr manager.Manager) error {
 
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&kopsapi.Cluster{}).
+		WithOptions(controller.Options{MaxConcurrentReconciles: 5}).
+		WithEventFilter(predicate.GenerationChangedPredicate{}).
 		Complete(r)
 }
 
-// ClusterReconciler observes Node objects, and labels them with the correct labels for the instancegroup
-// This used to be done by the kubelet, but is moving to a central controller for greater security in 1.16
+// ClusterReconciler reconciles kops.k8s.io/Cluster objects into Cluster API resources.
 type ClusterReconciler struct {
 	// client is the controller-runtime client
 	client client.Client
+
+	// findEndpoints resolves system endpoints for a cluster; defaults to clusterScope.findSystemEndpoints.
+	findEndpoints func(ctx context.Context, cluster *kopsapi.Cluster) ([]capikops.SystemEndpoint, error)
 }
 
-// +kubebuilder:rbac:groups=,resources=nodes,verbs=get;list;watch;patch
-// Reconcile is the main reconciler function that observes node changes.
+// +kubebuilder:rbac:groups=kops.k8s.io,resources=clusters,verbs=get;list;watch
+// +kubebuilder:rbac:groups=cluster.x-k8s.io,resources=clusters,verbs=get;list;watch;create;update;patch
+// +kubebuilder:rbac:groups=infrastructure.cluster.x-k8s.io,resources=gcpclusters,verbs=get;list;watch;create;update;patch
+// +kubebuilder:rbac:groups=controlplane.cluster.x-k8s.io,resources=kopscontrolplanes,verbs=get;list;watch;create;update;patch
+// +kubebuilder:rbac:groups=controlplane.cluster.x-k8s.io,resources=kopscontrolplanes/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=,resources=secrets,verbs=get;list;watch;create;update;patch
+
+// Reconcile reconciles a kops.k8s.io/Cluster object into Cluster API resources.
 func (r *ClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
 	cluster := &kopsapi.Cluster{}
 	if err := r.client.Get(ctx, req.NamespacedName, cluster); err != nil {
 		if apierrors.IsNotFound(err) {
@@ -65,7 +81,8 @@ func (r *ClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	}
 
 	clusterScope := &clusterScope{
-		Cluster: cluster,
+		Cluster:       cluster,
+		findEndpoints: r.findEndpoints,
 	}
 	if err := clusterScope.Apply(ctx, r.client); err != nil {
 		return ctrl.Result{}, fmt.Errorf("error configuring cluster CAPI objects: %w", err)
@@ -75,15 +92,20 @@ func (r *ClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 }
 
 type clusterScope struct {
-	Cluster *kopsapi.Cluster
+	Cluster       *kopsapi.Cluster
+	findEndpoints func(ctx context.Context, cluster *kopsapi.Cluster) ([]capikops.SystemEndpoint, error)
 
 	capiCluster      *unstructured.Unstructured
 	capiInfra        *unstructured.Unstructured
 	capiControlPlane *unstructured.Unstructured
 }
 
-func (s *clusterScope) namespace() string {
-	return "kube-system"
+func (s *clusterScope) namespace() (string, error) {
+	ns := s.Cluster.GetNamespace()
+	if ns == "" {
+		return "", fmt.Errorf("cluster %q has empty namespace", s.Cluster.GetName())
+	}
+	return ns, nil
 }
 
 func (s *clusterScope) ssa(ctx context.Context, kube client.Client, u *unstructured.Unstructured) error {
@@ -95,6 +117,9 @@ func (s *clusterScope) ssaStatus(ctx context.Context, kube client.Client, u *uns
 }
 
 func (s *clusterScope) Apply(ctx context.Context, kube client.Client) error {
+	if _, err := s.namespace(); err != nil {
+		return err
+	}
 	if err := s.applyGCPCluster(ctx, kube); err != nil {
 		return err
 	}
@@ -108,6 +133,10 @@ func (s *clusterScope) Apply(ctx context.Context, kube client.Client) error {
 }
 
 func (s *clusterScope) applyGCPCluster(ctx context.Context, kube client.Client) error {
+	ns, err := s.namespace()
+	if err != nil {
+		return err
+	}
 	// This is because of network tags in cloud-provider-gcp
 	// TODO: cloud-provider-gcp should not assume cluster name is a valid prefix
 	name := gce.SafeClusterName(s.Cluster.GetName())
@@ -142,7 +171,7 @@ func (s *clusterScope) applyGCPCluster(ctx context.Context, kube client.Client) 
 		"kind":       "GCPCluster",
 		"metadata": map[string]any{
 			"name":      name,
-			"namespace": s.namespace(),
+			"namespace": ns,
 		},
 		"spec": map[string]any{
 			"project": gcpProject,
@@ -232,13 +261,22 @@ func (s *clusterScope) findSystemEndpoints(ctx context.Context) ([]capikops.Syst
 }
 
 func (s *clusterScope) createKopsControlPlane(ctx context.Context, kube client.Client) error {
+	ns, err := s.namespace()
+	if err != nil {
+		return err
+	}
 	// This is because of network tags in cloud-provider-gcp
 	// TODO: cloud-provider-gcp should not assume cluster name is a valid prefix
 	name := gce.SafeClusterName(s.Cluster.GetName())
 
 	status := capikops.KopsControlPlaneStatus{}
 
-	systemEndpoints, err := s.findSystemEndpoints(ctx)
+	var systemEndpoints []capikops.SystemEndpoint
+	if s.findEndpoints != nil {
+		systemEndpoints, err = s.findEndpoints(ctx, s.Cluster)
+	} else {
+		systemEndpoints, err = s.findSystemEndpoints(ctx)
+	}
 	if err != nil {
 		return err
 	}
@@ -293,7 +331,7 @@ func (s *clusterScope) createKopsControlPlane(ctx context.Context, kube client.C
 			"kind":       "Secret",
 			"metadata": map[string]any{
 				"name":      name + "-kubeconfig",
-				"namespace": s.namespace(),
+				"namespace": ns,
 			},
 			"data": map[string]any{
 				"value": kubeconfigBytes,
@@ -322,7 +360,7 @@ func (s *clusterScope) createKopsControlPlane(ctx context.Context, kube client.C
 		"kind":       "KopsControlPlane",
 		"metadata": map[string]any{
 			"name":      name,
-			"namespace": s.namespace(),
+			"namespace": ns,
 		},
 		"spec": map[string]any{},
 	}
@@ -341,7 +379,7 @@ func (s *clusterScope) createKopsControlPlane(ctx context.Context, kube client.C
 		"kind":       "KopsControlPlane",
 		"metadata": map[string]any{
 			"name":      name,
-			"namespace": s.namespace(),
+			"namespace": ns,
 		},
 		"status": status,
 	}
@@ -355,6 +393,10 @@ func (s *clusterScope) createKopsControlPlane(ctx context.Context, kube client.C
 }
 
 func (s *clusterScope) createClusterObject(ctx context.Context, kube client.Client) error {
+	ns, err := s.namespace()
+	if err != nil {
+		return err
+	}
 	// This is because of network tags in cloud-provider-gcp
 	// TODO: cloud-provider-gcp should not assume cluster name is a valid prefix
 	name := gce.SafeClusterName(s.Cluster.GetName())
@@ -364,7 +406,7 @@ func (s *clusterScope) createClusterObject(ctx context.Context, kube client.Clie
 		"kind":       "Cluster",
 		"metadata": map[string]any{
 			"name":      name,
-			"namespace": s.namespace(),
+			"namespace": ns,
 		},
 		"spec": map[string]any{
 			"infrastructureRef": makeRef(s.capiInfra),

@@ -26,7 +26,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/watch"
-	"k8s.io/klog/v2"
 	kopsapi "k8s.io/kops/pkg/apis/kops"
 	kopsinternalversion "k8s.io/kops/pkg/client/clientset_generated/clientset/typed/kops/internalversion"
 	"k8s.io/kops/pkg/client/simple/vfsclientset"
@@ -41,13 +40,8 @@ type instanceGroups struct {
 var _ kopsinternalversion.InstanceGroupInterface = &instanceGroups{}
 
 func newInstanceGroups(vfsContext *vfs.VFSContext, cluster *kopsapi.Cluster, clusterBasePath vfs.Path) *instanceGroups {
-	if cluster == nil || cluster.Name == "" {
-		klog.Fatalf("cluster / cluster.Name is required")
-	}
-
 	clusterName := cluster.Name
 	kind := "InstanceGroup"
-
 	r := &instanceGroups{
 		// cluster:     cluster,
 		clusterName: clusterName,

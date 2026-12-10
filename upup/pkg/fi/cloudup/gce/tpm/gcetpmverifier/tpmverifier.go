@@ -31,6 +31,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	compute "google.golang.org/api/compute/v1"
@@ -47,12 +48,17 @@ import (
 	gcetpm "k8s.io/kops/upup/pkg/fi/cloudup/gce/tpm"
 )
 
+const defaultMaxTimeSkewSeconds = 300
+
 type tpmVerifier struct {
 	opt gcetpm.TPMVerifierOptions
 
 	computeClient *compute.Service
 
 	capiManager *capimanager.Manager
+
+	replayCacheOnce sync.Once
+	replayCache     *bootstrap.ReplayCache
 }
 
 // NewTPMVerifier constructs a new TPM verifier for GCE.
@@ -64,11 +70,35 @@ func NewTPMVerifier(opt *gcetpm.TPMVerifierOptions, capiManager *capimanager.Man
 		return nil, fmt.Errorf("error building compute API client: %w", err)
 	}
 
-	return &tpmVerifier{
-		opt:           *opt,
+	resolvedOpt := *opt
+	if resolvedOpt.MaxTimeSkew <= 0 {
+		resolvedOpt.MaxTimeSkew = defaultMaxTimeSkewSeconds
+	}
+
+	v := &tpmVerifier{
+		opt:           resolvedOpt,
 		computeClient: computeClient,
 		capiManager:   capiManager,
-	}, nil
+	}
+	v.getReplayCache()
+	return v, nil
+}
+
+func (v *tpmVerifier) maxTimeSkewSeconds() int64 {
+	if v.opt.MaxTimeSkew <= 0 {
+		return defaultMaxTimeSkewSeconds
+	}
+	return v.opt.MaxTimeSkew
+}
+
+func (v *tpmVerifier) getReplayCache() *bootstrap.ReplayCache {
+	v.replayCacheOnce.Do(func() {
+		if v.replayCache == nil {
+			ttl := 2 * time.Duration(v.maxTimeSkewSeconds()) * time.Second
+			v.replayCache = bootstrap.NewReplayCache(ttl, 10000)
+		}
+	})
+	return v.replayCache
 }
 
 var _ bootstrap.Verifier = (*tpmVerifier)(nil)
@@ -102,7 +132,7 @@ func (v *tpmVerifier) VerifyToken(ctx context.Context, rawRequest *http.Request,
 		return nil, fmt.Errorf("incorrect Audience")
 	}
 	timeSkew := math.Abs(time.Since(time.Unix(tokenData.Timestamp, 0)).Seconds())
-	if timeSkew > float64(v.opt.MaxTimeSkew) {
+	if timeSkew > float64(v.maxTimeSkewSeconds()) {
 		return nil, fmt.Errorf("incorrect Timestamp %v", tokenData.Timestamp)
 	}
 
@@ -139,6 +169,14 @@ func (v *tpmVerifier) VerifyToken(ctx context.Context, rawRequest *http.Request,
 		if !verifySignature(tpmSigningKey, token.Data, token.Signature) {
 			return nil, fmt.Errorf("failed to verify claim signature for node")
 		}
+	}
+
+	h := sha256.New()
+	h.Write(token.Data)
+	h.Write(token.Signature)
+	replayKey := fmt.Sprintf("%x", h.Sum(nil))
+	if !v.getReplayCache().CheckAndMark(replayKey) {
+		return nil, fmt.Errorf("replayed authorization token")
 	}
 
 	instance, err := v.computeClient.Instances.Get(tokenData.GCPProjectID, tokenData.Zone, tokenData.Instance).Context(ctx).Do()
@@ -181,6 +219,9 @@ func (v *tpmVerifier) VerifyToken(ctx context.Context, rawRequest *http.Request,
 			return nil, err
 		}
 
+		if instanceTemplate.Properties == nil {
+			return nil, fmt.Errorf("instance template %s has no properties", instanceTemplate.Name)
+		}
 		clusterName := gce.GetMetadataValue(instanceTemplate.Properties.Metadata, gcemetadata.MetadataKeyClusterName)
 		if clusterName == "" {
 			return nil, fmt.Errorf("could not determine cluster for instance %s", instance.SelfLink)
@@ -188,7 +229,6 @@ func (v *tpmVerifier) VerifyToken(ctx context.Context, rawRequest *http.Request,
 		if clusterName != v.opt.ClusterName {
 			return nil, fmt.Errorf("clusterName does not match expected: got %q, want %q", clusterName, v.opt.ClusterName)
 		}
-
 		instanceGroupName = gce.GetMetadataValue(instanceTemplate.Properties.Metadata, nodeidentitygce.MetadataKeyInstanceGroupName)
 		if instanceGroupName == "" {
 			return nil, fmt.Errorf("ig name not set on instance template %s", instanceTemplate.Name)
@@ -200,8 +240,10 @@ func (v *tpmVerifier) VerifyToken(ctx context.Context, rawRequest *http.Request,
 		return nil, err
 	}
 
+	if len(instance.NetworkInterfaces) == 0 || instance.NetworkInterfaces[0].NetworkIP == "" {
+		return nil, fmt.Errorf("instance %s has no network interface IP", instance.Name)
+	}
 	challengeEndpoint := instance.NetworkInterfaces[0].NetworkIP + ":" + strconv.Itoa(wellknownports.NodeupChallenge)
-
 	result := &bootstrap.VerifyResult{
 		NodeName:          instance.Name,
 		InstanceGroupName: instanceGroupName,
