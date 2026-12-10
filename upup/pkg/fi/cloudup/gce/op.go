@@ -100,12 +100,6 @@ func waitForOp(op *compute.Operation, getOperation func(operationName string) (*
 	opStart := time.Now()
 	opName := op.Name
 	return wait.Poll(operationPollInterval, operationPollTimeoutDuration, func() (bool, error) {
-		start := time.Now()
-		// gce.operationPollRateLimiter.Accept()
-		duration := time.Since(start)
-		if duration > 5*time.Second {
-			klog.Infof("pollOperation: throttled %v for %v", duration, opName)
-		}
 		pollOp, err := getOperation(opName)
 		if err != nil {
 			klog.Warningf("GCE poll operation %s failed: pollOp: [%v] err: [%v]", opName, pollOp, err)

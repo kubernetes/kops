@@ -17,8 +17,6 @@ limitations under the License.
 package gcetasks
 
 import (
-	"fmt"
-
 	"k8s.io/kops/upup/pkg/fi"
 )
 
@@ -34,14 +32,4 @@ var (
 
 func (a *AcceleratorConfig) GetDependencies(tasks map[string]fi.CloudupTask) []fi.CloudupTask {
 	return nil
-}
-
-func (_ *AcceleratorConfig) ShouldCreate(a, e, changes *AcceleratorConfig) (bool, error) {
-	if e.AcceleratorCount < 0 {
-		return false, fmt.Errorf("acceleratorCount must be positive or 0")
-	}
-	if e.AcceleratorType == "" {
-		return false, fmt.Errorf("acceleratorType must not be empty")
-	}
-	return true, nil
 }

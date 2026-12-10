@@ -36,7 +36,7 @@ func (s *buckets) Init() {
 	s.policies = make(map[string]*storage.Policy)
 }
 
-func (s *buckets) getIAMPolicy(bucket string, request *http.Request) (*http.Response, error) {
+func (s *buckets) getIAMPolicy(bucket string) (*http.Response, error) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 

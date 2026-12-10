@@ -76,11 +76,6 @@ func (c *GCEModelContext) SafeSuffixedObjectName(name string) string {
 	return gce.ClusterSuffixedName(name, c.Cluster.ObjectMeta.Name, 63)
 }
 
-// SafeClusterName returns the cluster name escaped for use as a GCE resource name
-func (c *GCEModelContext) SafeClusterName() string {
-	return gce.SafeClusterName(c.Cluster.ObjectMeta.Name)
-}
-
 // SafeTruncatedClusterName returns the cluster name escaped and truncated for use as a GCE resource name
 func (c *GCEModelContext) SafeTruncatedClusterName() string {
 	return gce.SafeTruncatedClusterName(c.Cluster.ObjectMeta.Name, 63)

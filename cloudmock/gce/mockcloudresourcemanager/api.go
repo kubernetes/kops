@@ -29,8 +29,6 @@ import (
 
 // mockCloudResourceManagerService represents a mocked cloudresourcemanager client.
 type mockCloudResourceManagerService struct {
-	svc *cloudresourcemanager.Service
-
 	projects projects
 }
 
@@ -47,7 +45,6 @@ func New() *cloudresourcemanager.Service {
 	if err != nil {
 		klog.Fatalf("failed to build mock cloudresourcemanager service: %v", err)
 	}
-	s.svc = svc
 	return svc
 }
 
@@ -66,7 +63,7 @@ func (s *mockCloudResourceManagerService) RoundTrip(request *http.Request) (*htt
 				verb := projectTokens[1]
 
 				if request.Method == "POST" && verb == "getIamPolicy" {
-					return s.projects.getIAMPolicy(projectID, request)
+					return s.projects.getIAMPolicy(projectID)
 				}
 
 				if request.Method == "POST" && verb == "setIamPolicy" {
@@ -76,6 +73,5 @@ func (s *mockCloudResourceManagerService) RoundTrip(request *http.Request) (*htt
 		}
 	}
 
-	// klog.Warningf("request: %s %s %#v", request.Method, request.URL, request)
 	return nil, fmt.Errorf("unhandled request %#v", request)
 }

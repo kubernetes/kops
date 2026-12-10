@@ -356,17 +356,6 @@ func (b *APILoadBalancerBuilder) createEtcdInternalLB(c *fi.CloudupModelBuilderC
 		Lifecycle: b.Lifecycle,
 	}
 	c.AddTask(main_hc)
-	// "Value for field 'resource.healthChecks' is too large: maximum size 1 element(s); actual size 2."
-	// Skipping event health check till this is supported.
-	/*
-	   event_hc := &gcetasks.HealthCheck{
-	           Name:      s(b.NameForHealthCheck("etcd-event")),
-	           Port:      wellknownports.EtcdEventsClientPort,
-	           Protocol:  gcetasks.HealthCheckProtocolTCP,
-	           Lifecycle: b.Lifecycle,
-	   }
-	   c.AddTask(event_hc)
-	*/
 	bs := &gcetasks.BackendService{
 		Name:                  new(b.NameForBackendService("etcd")),
 		Protocol:              new("TCP"),

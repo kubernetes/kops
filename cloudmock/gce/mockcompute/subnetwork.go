@@ -73,9 +73,6 @@ func (c *subnetworkClient) Insert(project, region string, sub *compute.Subnetwor
 }
 
 func (c *subnetworkClient) Patch(project, region, name string, sub *compute.Subnetwork) (*compute.Operation, error) {
-	// Insert does the locking here
-	// c.Lock()
-	// defer c.Unlock()
 	return c.Insert(project, region, sub)
 }
 

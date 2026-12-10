@@ -93,8 +93,6 @@ func New(clusterName string, capiManager *capimanager.Manager) (nodeidentity.Ide
 
 // IdentifyNode queries GCE for the node identity information
 func (i *nodeIdentifier) IdentifyNode(ctx context.Context, node *corev1.Node) (*nodeidentity.Info, error) {
-	// log := klog.FromContext(ctx)
-
 	providerID := node.Spec.ProviderID
 	if providerID == "" {
 		return nil, fmt.Errorf("providerID was not set for node %s", node.Name)

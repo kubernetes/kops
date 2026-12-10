@@ -243,7 +243,6 @@ func TestListFirewallRulesLoadBalancer(t *testing.T) {
 	}
 
 	d := &clusterDiscoveryGCE{
-		cloud:       c,
 		gceCloud:    c,
 		clusterName: clusterName,
 	}
@@ -314,7 +313,6 @@ func TestListRoutesBlockedOnInstanceGroupManagers(t *testing.T) {
 	}
 
 	d := &clusterDiscoveryGCE{
-		cloud:       c,
 		gceCloud:    c,
 		clusterName: clusterName,
 	}

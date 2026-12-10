@@ -38,7 +38,7 @@ func (s *projects) Init() {
 	s.projectBindings = make(map[string]*cloudresourcemanager.Policy)
 }
 
-func (s *projects) getIAMPolicy(projectID string, request *http.Request) (*http.Response, error) {
+func (s *projects) getIAMPolicy(projectID string) (*http.Response, error) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 

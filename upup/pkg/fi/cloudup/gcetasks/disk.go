@@ -76,16 +76,6 @@ func (e *Disk) Find(c *fi.CloudupContext) (*Disk, error) {
 	return actual, nil
 }
 
-func (e *Disk) URL(project string) string {
-	u := &gce.GoogleCloudURL{
-		Project: project,
-		Zone:    *e.Zone,
-		Type:    "disks",
-		Name:    *e.Name,
-	}
-	return u.BuildURL()
-}
-
 func (e *Disk) Run(c *fi.CloudupContext) error {
 	return fi.CloudupDefaultDeltaRunMethod(e, c)
 }
@@ -150,10 +140,6 @@ func (*Disk) RenderGCE(t *gce.GCEAPITarget, a, e, changes *Disk) error {
 			LabelFingerprint: d.LabelFingerprint,
 			Labels:           make(map[string]string),
 		}
-		// Danger: labels replace tags on instances; but thankfully volumes don't have tags
-		//for _, k := range d.Tags {
-		//	labelsRequest.Labels[k] = ""
-		//}
 		maps.Copy(labelsRequest.Labels, d.Labels)
 		maps.Copy(labelsRequest.Labels, t.Cloud.Labels())
 		maps.Copy(labelsRequest.Labels, e.Labels)

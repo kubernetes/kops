@@ -111,13 +111,6 @@ func ListManagedInstances(c GCECloud, igm *compute.InstanceGroupManager) ([]*com
 
 	zoneName := LastComponent(igm.Zone)
 
-	// TODO: Only select a subset of fields
-	//	req.Fields(
-	//		googleapi.Field("items/selfLink"),
-	//		googleapi.Field("items/metadata/items[key='cluster-name']"),
-	//		googleapi.Field("items/metadata/items[key='instance-template']"),
-	//	)
-
 	instances, err := c.Compute().InstanceGroupManagers().ListManagedInstances(ctx, project, zoneName, igm.Name)
 	if err != nil {
 		return nil, fmt.Errorf("error listing ManagedInstances in %s: %w", igm.Name, err)
