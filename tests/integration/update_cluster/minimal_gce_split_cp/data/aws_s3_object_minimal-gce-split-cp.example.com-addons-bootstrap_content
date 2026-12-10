@@ -47,7 +47,7 @@ spec:
       k8s-addon: gcp-pd-csi-driver.addons.k8s.io
   - id: k8s-1.23
     manifest: gcp-cloud-controller.addons.k8s.io/k8s-1.23.yaml
-    manifestHash: 0b8b8f9988a984d5ac6f8743014490fcedab9d6710dcc65189bcda5bc43da842
+    manifestHash: f9e41464941c298a926acc4a33c69c0152d2591cacf043c76320836e2bcbb678
     name: gcp-cloud-controller.addons.k8s.io
     prune:
       kinds:
