@@ -19,6 +19,7 @@ package gcetpmsigner
 import (
 	"bytes"
 	"crypto"
+	cryptorand "crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
@@ -84,6 +85,11 @@ func (a *tpmAuthenticator) CreateToken(body []byte) (string, error) {
 
 	klog.Infof("TPM initialization took %v", time.Since(tpmStart))
 
+	nonce := make([]byte, 16)
+	if _, err := cryptorand.Read(nonce); err != nil {
+		return "", fmt.Errorf("failed to generate token nonce: %w", err)
+	}
+
 	data := gcetpm.AuthTokenData{
 		GCPProjectID: a.projectID,
 		Zone:         a.zone,
@@ -91,8 +97,8 @@ func (a *tpmAuthenticator) CreateToken(body []byte) (string, error) {
 		Timestamp:    time.Now().Unix(),
 		Audience:     gcetpm.AudienceNodeAuthentication,
 		RequestHash:  requestHash[:],
+		Nonce:        nonce,
 	}
-
 	payload, err := json.Marshal(&data)
 	if err != nil {
 		return "", fmt.Errorf("failed to marshal token data: %w", err)

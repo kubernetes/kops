@@ -45,6 +45,9 @@ type AuthTokenData struct {
 
 	// Audience is the audience for this request (to help prevent replay attacks)
 	Audience string `json:"audience,omitempty"`
+
+	// Nonce is random per-attempt entropy so retries within the same second produce distinct signatures.
+	Nonce []byte `json:"nonce,omitempty"`
 }
 
 // GCETPMAuthenticationTokenPrefix is the prefix used for authentication using the GCE TPM

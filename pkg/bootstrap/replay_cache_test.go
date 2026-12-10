@@ -103,3 +103,17 @@ func TestReplayCacheConcurrent(t *testing.T) {
 		t.Fatalf("expected exactly 1 acceptance for shared-key, got %d", got)
 	}
 }
+
+func TestReplayCacheDeleteRollback(t *testing.T) {
+	cache := NewReplayCache(10*time.Minute, 100)
+	if !cache.CheckAndMark("k-retry") {
+		t.Fatal("expected initial CheckAndMark to succeed")
+	}
+	if cache.CheckAndMark("k-retry") {
+		t.Fatal("expected duplicate while reserved to fail")
+	}
+	cache.Delete("k-retry")
+	if !cache.CheckAndMark("k-retry") {
+		t.Fatal("expected CheckAndMark after Delete rollback to succeed")
+	}
+}

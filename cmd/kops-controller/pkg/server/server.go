@@ -86,9 +86,10 @@ type Server struct {
 	// challengeClient performs our callback-challenge into the node.
 	challengeClient *bootstrap.ChallengeClient
 
-	// Overload control and rate limiting.
-	gate      *bootstrapGate
-	ipLimiter *ipRateLimiter
+	// Overload control, rate limiting, and replay protection.
+	gate        *bootstrapGate
+	ipLimiter   *ipRateLimiter
+	replayCache *bootstrap.ReplayCache
 
 	// Short-TTL singleflight caches for VFS config and secrets.
 	nodeConfigCache *bytesTTLCache
@@ -148,6 +149,7 @@ func NewServer(vfsContext *vfs.VFSContext, opt *config.Options, verifier bootstr
 		uncachedClient:     uncachedClient,
 		gate:               newBootstrapGate(opt.Server.MaxConcurrentBootstraps, maxQueueWait),
 		ipLimiter:          newIPRateLimiter(opt.Server.PerIPBootstrapQPS, opt.Server.PerIPBootstrapBurst),
+		replayCache:        bootstrap.NewReplayCache(replayCacheTTL(opt.Server), 10000),
 		nodeConfigCache:    newBytesTTLCache("node_config", defaultVFSCacheTTL, defaultVFSCacheMaxSize),
 		secretCache:        newBytesTTLCache("node_secret", defaultVFSCacheTTL, defaultVFSCacheMaxSize),
 		shutdownDrainDelay: drainDelay,
@@ -408,6 +410,34 @@ func (s *Server) bootstrap(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Reserve the verifier-provided replay key for in-flight and completed requests,
+	// rolling it back if any downstream step fails so transient errors never burn retries.
+	replayCommitted := false
+	if id.ReplayKey != "" {
+		if !s.replayCache.CheckAndMark(id.ReplayKey) {
+			statusCode = http.StatusForbidden
+			outcome = "replayed_token"
+			klog.Warningf("bootstrap [%s] %s rejected replayed token for node %q", requestID, r.RemoteAddr, id.NodeName)
+			emitAuditEvent(auditEvent{
+				RequestID:     requestID,
+				Event:         "bootstrap.auth",
+				Outcome:       "denied",
+				Reason:        "replayed_token",
+				RemoteAddr:    r.RemoteAddr,
+				NodeName:      id.NodeName,
+				InstanceGroup: id.InstanceGroupName,
+			})
+			w.WriteHeader(statusCode)
+			_, _ = w.Write([]byte("failed to verify token"))
+			return
+		}
+		defer func() {
+			if !replayCommitted {
+				s.replayCache.Delete(id.ReplayKey)
+			}
+		}()
+	}
+
 	// Fail closed: require verified cluster ownership (InstanceGroup or CAPI Machine) even when
 	// IncludeNodeConfig is false, so untagged VMs in the same cloud account cannot mint certificates.
 	if id.InstanceGroupName == "" && id.CAPIMachine == nil {
@@ -552,11 +582,24 @@ func (s *Server) bootstrap(w http.ResponseWriter, r *http.Request) {
 		}
 		resp.Certs[name] = cert
 	}
-
+	replayCommitted = true
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(resp)
 	klog.Infof("bootstrap [%s] %s node=%q ig=%q (includeNodeConfig=%t certs=%d keypairs=%d) success",
 		requestID, r.RemoteAddr, id.NodeName, id.InstanceGroupName, req.IncludeNodeConfig, len(req.Certs), len(req.KeypairIDs))
+}
+
+func replayCacheTTL(opt *config.ServerOptions) time.Duration {
+	maxSkewSec := int64(300)
+	if opt != nil {
+		if opt.Provider.GCE != nil && opt.Provider.GCE.MaxTimeSkew > maxSkewSec {
+			maxSkewSec = opt.Provider.GCE.MaxTimeSkew
+		}
+		if opt.PKI != nil && opt.PKI.MaxTimeSkew > maxSkewSec {
+			maxSkewSec = opt.PKI.MaxTimeSkew
+		}
+	}
+	return 2 * time.Duration(maxSkewSec) * time.Second
 }
 
 func nodeAlreadyBootstrapped(node *corev1.Node) bool {

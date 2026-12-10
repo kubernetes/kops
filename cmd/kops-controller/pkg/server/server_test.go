@@ -503,3 +503,41 @@ func TestLameDuckHealthCheck(t *testing.T) {
 		t.Fatalf("expected 503 in lame-duck mode, got %d", rec.Code)
 	}
 }
+
+func TestBootstrapReplayCommitAndRollbackOnFailure(t *testing.T) {
+	srv, _, _ := newTestServer(t, &stubVerifier{
+		fn: func(context.Context, *http.Request, string, []byte) (*bootstrap.VerifyResult, error) {
+			return &bootstrap.VerifyResult{
+				NodeName:          "worker-replay",
+				InstanceGroupName: "nodes",
+				ReplayKey:         "gce-tpm:deadbeef",
+			}, nil
+		},
+	}, nil, nil)
+
+	// 1. Downstream failure (wrong APIVersion -> 400) must roll back the ReplayKey so retry works.
+	badBody, _ := json.Marshal(nodeup.BootstrapRequest{APIVersion: "wrong/v0"})
+	rec := httptest.NewRecorder()
+	srv.bootstrap(rec, httptest.NewRequest(http.MethodPost, "/bootstrap", bytes.NewReader(badBody)))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on bad APIVersion, got %d", rec.Code)
+	}
+
+	// 2. Retry with the exact same ReplayKey succeeds once downstream passes.
+	okBody, _ := json.Marshal(nodeup.BootstrapRequest{
+		APIVersion: nodeup.BootstrapAPIVersion,
+		Certs:      map[string]string{"kubelet": generateRSAPubKeyPEM(t, 2048)},
+	})
+	rec = httptest.NewRecorder()
+	srv.bootstrap(rec, httptest.NewRequest(http.MethodPost, "/bootstrap", bytes.NewReader(okBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on retry after rollback, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 3. Replaying the completed token must now be rejected with 403.
+	rec = httptest.NewRecorder()
+	srv.bootstrap(rec, httptest.NewRequest(http.MethodPost, "/bootstrap", bytes.NewReader(okBody)))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 on replay of completed bootstrap token, got %d", rec.Code)
+	}
+}

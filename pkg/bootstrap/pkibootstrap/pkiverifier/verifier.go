@@ -44,9 +44,8 @@ import (
 )
 
 type verifier struct {
-	opt         pkibootstrap.Options
-	client      client.Client
-	replayCache *bootstrap.ReplayCache
+	opt    pkibootstrap.Options
+	client client.Client
 }
 
 // NewVerifier constructs a new verifier.
@@ -56,9 +55,8 @@ func NewVerifier(options *pkibootstrap.Options, client client.Client) (bootstrap
 		opt.MaxTimeSkew = 300
 	}
 	return &verifier{
-		opt:         opt,
-		client:      client,
-		replayCache: bootstrap.NewReplayCache(2*time.Duration(opt.MaxTimeSkew)*time.Second, 10000),
+		opt:    opt,
+		client: client,
 	}, nil
 }
 
@@ -128,15 +126,10 @@ func (v *verifier) VerifyToken(ctx context.Context, rawRequest *http.Request, au
 		return nil, fmt.Errorf("failed to verify claim signature for node")
 	}
 
-	if v.replayCache != nil {
-		h := sha256.New()
-		h.Write(token.Data)
-		h.Write(token.Signature)
-		replayKey := fmt.Sprintf("%x", h.Sum(nil))
-		if !v.replayCache.CheckAndMark(replayKey) {
-			return nil, fmt.Errorf("replayed authorization token")
-		}
-	}
+	h := sha256.New()
+	h.Write(token.Data)
+	h.Write(token.Signature)
+	result.ReplayKey = fmt.Sprintf("pki:%x", h.Sum(nil))
 
 	return result, nil
 }

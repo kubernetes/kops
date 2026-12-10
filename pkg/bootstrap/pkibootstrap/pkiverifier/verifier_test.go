@@ -128,7 +128,7 @@ func TestPKIVerifierValidAndReplay(t *testing.T) {
 		t.Fatal("expected error for wrong signature")
 	}
 
-	// Valid token succeeds.
+	// Valid token succeeds and emits a non-empty ReplayKey for server-side replay tracking.
 	validToken := buildTestPKIToken(t, privKey, data)
 	res, err := v.VerifyToken(context.Background(), &http.Request{}, validToken, body)
 	if err != nil {
@@ -137,10 +137,18 @@ func TestPKIVerifierValidAndReplay(t *testing.T) {
 	if res.NodeName != "node-1" || res.InstanceGroupName != "nodes" {
 		t.Fatalf("unexpected VerifyResult: %+v", res)
 	}
+	if res.ReplayKey == "" {
+		t.Fatalf("expected non-empty ReplayKey on verified PKI token")
+	}
 
-	// Exact replay must be rejected.
-	if _, err := v.VerifyToken(context.Background(), &http.Request{}, validToken, body); err == nil {
-		t.Fatal("expected error on replayed token")
+	// A second freshly signed token yields a distinct ReplayKey.
+	validToken2 := buildTestPKIToken(t, privKey, data)
+	res2, err := v.VerifyToken(context.Background(), &http.Request{}, validToken2, body)
+	if err != nil {
+		t.Fatalf("unexpected error for second valid token: %v", err)
+	}
+	if res2.ReplayKey == "" || res2.ReplayKey == res.ReplayKey {
+		t.Fatalf("expected distinct non-empty ReplayKey, got %q vs %q", res2.ReplayKey, res.ReplayKey)
 	}
 }
 

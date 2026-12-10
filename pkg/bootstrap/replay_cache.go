@@ -96,3 +96,15 @@ func (r *ReplayCache) CheckAndMark(key string) bool {
 	r.entries[key] = elem
 	return true
 }
+
+// Delete removes key from the cache so a request that failed downstream after verification
+// does not permanently burn the token against legitimate retries.
+func (r *ReplayCache) Delete(key string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if elem, exists := r.entries[key]; exists {
+		r.order.Remove(elem)
+		delete(r.entries, key)
+	}
+}

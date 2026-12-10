@@ -31,7 +31,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	compute "google.golang.org/api/compute/v1"
@@ -56,9 +55,6 @@ type tpmVerifier struct {
 	computeClient *compute.Service
 
 	capiManager *capimanager.Manager
-
-	replayCacheOnce sync.Once
-	replayCache     *bootstrap.ReplayCache
 }
 
 // NewTPMVerifier constructs a new TPM verifier for GCE.
@@ -75,13 +71,11 @@ func NewTPMVerifier(opt *gcetpm.TPMVerifierOptions, capiManager *capimanager.Man
 		resolvedOpt.MaxTimeSkew = defaultMaxTimeSkewSeconds
 	}
 
-	v := &tpmVerifier{
+	return &tpmVerifier{
 		opt:           resolvedOpt,
 		computeClient: computeClient,
 		capiManager:   capiManager,
-	}
-	v.getReplayCache()
-	return v, nil
+	}, nil
 }
 
 func (v *tpmVerifier) maxTimeSkewSeconds() int64 {
@@ -89,16 +83,6 @@ func (v *tpmVerifier) maxTimeSkewSeconds() int64 {
 		return defaultMaxTimeSkewSeconds
 	}
 	return v.opt.MaxTimeSkew
-}
-
-func (v *tpmVerifier) getReplayCache() *bootstrap.ReplayCache {
-	v.replayCacheOnce.Do(func() {
-		if v.replayCache == nil {
-			ttl := 2 * time.Duration(v.maxTimeSkewSeconds()) * time.Second
-			v.replayCache = bootstrap.NewReplayCache(ttl, 10000)
-		}
-	})
-	return v.replayCache
 }
 
 var _ bootstrap.Verifier = (*tpmVerifier)(nil)
@@ -171,14 +155,6 @@ func (v *tpmVerifier) VerifyToken(ctx context.Context, rawRequest *http.Request,
 		}
 	}
 
-	h := sha256.New()
-	h.Write(token.Data)
-	h.Write(token.Signature)
-	replayKey := fmt.Sprintf("%x", h.Sum(nil))
-	if !v.getReplayCache().CheckAndMark(replayKey) {
-		return nil, fmt.Errorf("replayed authorization token")
-	}
-
 	instance, err := v.computeClient.Instances.Get(tokenData.GCPProjectID, tokenData.Zone, tokenData.Instance).Context(ctx).Do()
 	if err != nil {
 		if isNotFound(err) {
@@ -244,12 +220,25 @@ func (v *tpmVerifier) VerifyToken(ctx context.Context, rawRequest *http.Request,
 		return nil, fmt.Errorf("instance %s has no network interface IP", instance.Name)
 	}
 	challengeEndpoint := instance.NetworkInterfaces[0].NetworkIP + ":" + strconv.Itoa(wellknownports.NodeupChallenge)
+
+	// Only emit a ReplayKey when the client supplied a per-attempt Nonce. Legacy nodeup
+	// clients sign deterministic RSASSA-PKCS1-v1_5 tokens with second-granularity timestamps,
+	// so marking them as single-use would reject legitimate retries within the same second.
+	var replayKey string
+	if len(tokenData.Nonce) > 0 {
+		h := sha256.New()
+		h.Write(token.Data)
+		h.Write(token.Signature)
+		replayKey = fmt.Sprintf("gce-tpm:%x", h.Sum(nil))
+	}
+
 	result := &bootstrap.VerifyResult{
 		NodeName:          instance.Name,
 		InstanceGroupName: instanceGroupName,
 		CAPIMachine:       capiMachine,
 		CertificateNames:  sans,
 		ChallengeEndpoint: challengeEndpoint,
+		ReplayKey:         replayKey,
 	}
 
 	return result, nil
