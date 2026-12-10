@@ -63,7 +63,12 @@ func (c *GCEModelContext) LinkToSubnet(subnet *kops.ClusterSubnetSpec) *gcetasks
 		name = gce.ClusterSuffixedName(subnet.Name, c.Cluster.ObjectMeta.Name, 63)
 	}
 
-	return &gcetasks.Subnet{Name: new(name)}
+	region := subnet.Region
+	if region == "" {
+		region = c.Region
+	}
+
+	return &gcetasks.Subnet{Name: new(name), Region: new(region)}
 }
 
 // SafeObjectName returns the object name and cluster name escaped for GCE

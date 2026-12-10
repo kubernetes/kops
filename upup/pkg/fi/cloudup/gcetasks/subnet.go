@@ -54,6 +54,13 @@ func (e *Subnet) CompareWithID() *string {
 	return e.Name
 }
 
+func (e *Subnet) regionOrDefault(fallback string) string {
+	if fi.ValueOf(e.Region) != "" {
+		return fi.ValueOf(e.Region)
+	}
+	return fallback
+}
+
 func (e *Subnet) Find(c *fi.CloudupContext) (*Subnet, error) {
 	cloud := c.T.Cloud.(gce.GCECloud)
 	_, project, err := gce.ParseNameAndProjectFromNetworkID(c.T.Cluster.Spec.Networking.NetworkID)
@@ -62,7 +69,7 @@ func (e *Subnet) Find(c *fi.CloudupContext) (*Subnet, error) {
 	} else if project == "" {
 		project = cloud.Project()
 	}
-	s, err := cloud.Compute().Subnetworks().Get(project, cloud.Region(), *e.Name)
+	s, err := cloud.Compute().Subnetworks().Get(project, e.regionOrDefault(cloud.Region()), *e.Name)
 	if err != nil {
 		if gce.IsNotFound(err) {
 			return nil, nil
@@ -139,7 +146,7 @@ func (_ *Subnet) RenderGCE(t *gce.GCEAPITarget, a, e, changes *Subnet) error {
 			})
 		}
 
-		op, err := cloud.Compute().Subnetworks().Insert(t.Cloud.Project(), t.Cloud.Region(), subnet)
+		op, err := cloud.Compute().Subnetworks().Insert(t.Cloud.Project(), e.regionOrDefault(t.Cloud.Region()), subnet)
 		if err != nil {
 			return fmt.Errorf("error creating Subnet: %v", err)
 		}
@@ -181,8 +188,9 @@ func (_ *Subnet) RenderGCE(t *gce.GCEAPITarget, a, e, changes *Subnet) error {
 }
 
 func updateSecondaryRanges(cloud gce.GCECloud, op string, e *Subnet) error {
+	region := e.regionOrDefault(cloud.Region())
 	// We need to refetch to patch it
-	subnet, err := cloud.Compute().Subnetworks().Get(cloud.Project(), cloud.Region(), *e.Name)
+	subnet, err := cloud.Compute().Subnetworks().Get(cloud.Project(), region, *e.Name)
 	if err != nil {
 		return fmt.Errorf("error fetching subnet for patch: %w", err)
 	}
@@ -237,7 +245,7 @@ func updateSecondaryRanges(cloud gce.GCECloud, op string, e *Subnet) error {
 		}
 	}
 
-	patchOp, err := cloud.Compute().Subnetworks().Patch(cloud.Project(), cloud.Region(), subnet.Name, subnet)
+	patchOp, err := cloud.Compute().Subnetworks().Patch(cloud.Project(), region, subnet.Name, subnet)
 	if err != nil {
 		return fmt.Errorf("error patching Subnet: %w", err)
 	}
@@ -250,8 +258,9 @@ func updateSecondaryRanges(cloud gce.GCECloud, op string, e *Subnet) error {
 }
 
 func updateStackTypeAndIPv6AccessType(cloud gce.GCECloud, e *Subnet) error {
+	region := e.regionOrDefault(cloud.Region())
 	// We need to refetch to patch it
-	subnet, err := cloud.Compute().Subnetworks().Get(cloud.Project(), cloud.Region(), *e.Name)
+	subnet, err := cloud.Compute().Subnetworks().Get(cloud.Project(), region, *e.Name)
 	if err != nil {
 		return fmt.Errorf("error fetching subnet for patch: %w", err)
 	}
@@ -259,7 +268,7 @@ func updateStackTypeAndIPv6AccessType(cloud gce.GCECloud, e *Subnet) error {
 	subnet.StackType = fi.ValueOf(e.StackType)
 	subnet.Ipv6AccessType = fi.ValueOf(e.Ipv6AccessType)
 
-	patchOp, err := cloud.Compute().Subnetworks().Patch(cloud.Project(), cloud.Region(), subnet.Name, subnet)
+	patchOp, err := cloud.Compute().Subnetworks().Patch(cloud.Project(), region, subnet.Name, subnet)
 	if err != nil {
 		return fmt.Errorf("error patching Subnet: %w", err)
 	}
@@ -277,7 +286,7 @@ func (e *Subnet) URL(project string, region string) string {
 		Project: project,
 		Name:    *e.Name,
 		Type:    "subnetworks",
-		Region:  region,
+		Region:  e.regionOrDefault(region),
 	}
 	return u.BuildURL()
 }
