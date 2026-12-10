@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -280,7 +281,7 @@ func RunRollingUpdateCluster(ctx context.Context, f *util.Factory, out io.Writer
 		return err
 	}
 
-	countByRole := make(map[kopsapi.InstanceGroupRole]int32)
+	var apiServerCount int32
 	var instanceGroups []*kopsapi.InstanceGroup
 	for i := range list.Items {
 		instanceGroup := &list.Items[i]
@@ -290,9 +291,13 @@ func RunRollingUpdateCluster(ctx context.Context, f *util.Factory, out io.Writer
 		if instanceGroup.Spec.MinSize != nil {
 			minSize = *instanceGroup.Spec.MinSize
 		}
-		countByRole[instanceGroup.Spec.Role] = countByRole[instanceGroup.Spec.Role] + minSize
+		// Count every group running an API server, including composite groups such as
+		// "APIServer,Scheduler", whose role string is not APIServer itself.
+		if instanceGroup.RunsAPIServer() {
+			apiServerCount += minSize
+		}
 	}
-	if countByRole[kopsapi.InstanceGroupRoleAPIServer]+countByRole[kopsapi.InstanceGroupRoleControlPlane] <= 1 {
+	if apiServerCount <= 1 {
 		options.DeregisterControlPlaneNodes = false
 	}
 
@@ -331,7 +336,8 @@ func RunRollingUpdateCluster(ctx context.Context, f *util.Factory, out io.Writer
 				return fmt.Errorf("invalid instance group role %q", role)
 			}
 			for _, ig := range instanceGroups {
-				if ig.Spec.Role == s {
+				// A group carrying several roles matches each of them, but is only listed once.
+				if ig.Spec.Role.HasRole(s) && !slices.Contains(filtered, ig) {
 					filtered = append(filtered, ig)
 				}
 			}

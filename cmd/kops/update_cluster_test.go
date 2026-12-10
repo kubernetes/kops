@@ -462,3 +462,28 @@ func TestUpdateClusterTargetValidation(t *testing.T) {
 		})
 	}
 }
+
+// TestMatchInstanceGroupRoles checks that --instance-group-roles selects a group carrying the
+// named role among others, such as the API server beside a kube-scheduler.
+func TestMatchInstanceGroupRoles(t *testing.T) {
+	const sep = kops.RoleSeparator
+	grid := []struct {
+		roles []string
+		role  kops.InstanceGroupRole
+		want  bool
+	}{
+		{[]string{"apiserver"}, kops.InstanceGroupRoleAPIServer, true},
+		{[]string{"apiserver"}, kops.InstanceGroupRoleAPIServer + sep + kops.InstanceGroupRoleScheduler, true},
+		{[]string{"scheduler"}, kops.InstanceGroupRoleAPIServer + sep + kops.InstanceGroupRoleScheduler, true},
+		{[]string{"kubecontrollermanager"}, kops.InstanceGroupRoleAPIServer + sep + kops.InstanceGroupRoleKubeControllerManager, true},
+		{[]string{"etcd"}, kops.InstanceGroupRoleAPIServer + sep + kops.InstanceGroupRoleScheduler, false},
+		{[]string{"node"}, kops.InstanceGroupRoleNode, true},
+		{[]string{"node"}, kops.InstanceGroupRoleAPIServer, false},
+	}
+	for _, g := range grid {
+		ig := &kops.InstanceGroup{Spec: kops.InstanceGroupSpec{Role: g.role}}
+		if got := matchInstanceGroupRoles(g.roles)(ig); got != g.want {
+			t.Errorf("matchInstanceGroupRoles(%v) on role %q = %v, want %v", g.roles, g.role, got, g.want)
+		}
+	}
+}

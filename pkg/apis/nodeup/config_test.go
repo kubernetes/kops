@@ -17,6 +17,7 @@ limitations under the License.
 package nodeup
 
 import (
+	"reflect"
 	"testing"
 
 	"k8s.io/kops/pkg/apis/kops"
@@ -213,5 +214,105 @@ func TestNewConfigNvidiaInstanceGroupOverrideDoesNotLeak(t *testing.T) {
 	}
 	if got := cluster.Spec.Containerd.NvidiaGPU.DriverPackage; got != "nvidia-driver-535-server" {
 		t.Errorf("cluster spec changed: DriverPackage = %q, want %q", got, "nvidia-driver-535-server")
+	}
+}
+
+// TestNeedsKubeProxy checks that kube-proxy runs on worker nodes and on every instance with a
+// kube-apiserver, whatever else it runs, and on dedicated etcd, kube-scheduler and
+// kube-controller-manager instances only when a CSI node plugin runs there too.
+func TestNeedsKubeProxy(t *testing.T) {
+	const sep = kops.RoleSeparator
+	enabled, disabled := true, false
+	withCSI := &kops.Cluster{Spec: kops.ClusterSpec{CloudProvider: kops.CloudProviderSpec{
+		GCE: &kops.GCESpec{PDCSIDriver: &kops.PDCSIDriver{Enabled: &enabled}},
+	}}}
+	withoutCSI := &kops.Cluster{Spec: kops.ClusterSpec{CloudProvider: kops.CloudProviderSpec{
+		GCE: &kops.GCESpec{PDCSIDriver: &kops.PDCSIDriver{Enabled: &disabled}},
+	}}}
+
+	grid := []struct {
+		role       kops.InstanceGroupRole
+		withCSI    bool
+		withoutCSI bool
+	}{
+		{kops.InstanceGroupRoleNode, true, true},
+		{kops.InstanceGroupRoleControlPlane, true, true},
+		{kops.InstanceGroupRoleAPIServer, true, true},
+
+		{kops.InstanceGroupRoleEtcd, true, false},
+		{kops.InstanceGroupRoleScheduler, true, false},
+		{kops.InstanceGroupRoleKubeControllerManager, true, false},
+		{kops.InstanceGroupRoleScheduler + sep + kops.InstanceGroupRoleKubeControllerManager, true, false},
+		{kops.InstanceGroupRoleEtcd + sep + kops.InstanceGroupRoleScheduler + sep + kops.InstanceGroupRoleKubeControllerManager, true, false},
+
+		{kops.InstanceGroupRoleAPIServer + sep + kops.InstanceGroupRoleEtcd, true, true},
+		{kops.InstanceGroupRoleAPIServer + sep + kops.InstanceGroupRoleScheduler, true, true},
+		{kops.InstanceGroupRoleAPIServer + sep + kops.InstanceGroupRoleKubeControllerManager, true, true},
+		{kops.InstanceGroupRoleAPIServer + sep + kops.InstanceGroupRoleEtcd + sep + kops.InstanceGroupRoleScheduler + sep + kops.InstanceGroupRoleKubeControllerManager, true, true},
+		// Order within a composite role does not matter.
+		{kops.InstanceGroupRoleScheduler + sep + kops.InstanceGroupRoleAPIServer, true, true},
+	}
+
+	for _, g := range grid {
+		t.Run(string(g.role), func(t *testing.T) {
+			ig := &kops.InstanceGroup{Spec: kops.InstanceGroupSpec{Role: g.role}}
+			if got := needsKubeProxy(withCSI, ig); got != g.withCSI {
+				t.Errorf("with a CSI node plugin: needsKubeProxy(%q) = %v, want %v", g.role, got, g.withCSI)
+			}
+			if got := needsKubeProxy(withoutCSI, ig); got != g.withoutCSI {
+				t.Errorf("without a CSI node plugin: needsKubeProxy(%q) = %v, want %v", g.role, got, g.withoutCSI)
+			}
+			// buildKubeProxy is what nodeup acts on: no configuration means no kube-proxy.
+			if got := buildKubeProxy(withoutCSI, ig) != nil; got != g.withoutCSI {
+				t.Errorf("without a CSI node plugin: buildKubeProxy(%q) returned config = %v, want %v", g.role, got, g.withoutCSI)
+			}
+		})
+	}
+}
+
+// TestRoleScopedAssetsReachCompositeGroups checks that file assets and hooks scoped to a role
+// reach an instance group that carries that role among others, such as the API server beside a
+// kube-scheduler, which needs the same audit policy or admission config file as any API server.
+func TestRoleScopedAssetsReachCompositeGroups(t *testing.T) {
+	const sep = kops.RoleSeparator
+	assets := []kops.FileAssetSpec{
+		{Name: "apiserver-only", Roles: []kops.InstanceGroupRole{kops.InstanceGroupRoleControlPlane, kops.InstanceGroupRoleAPIServer}},
+		{Name: "nodes-only", Roles: []kops.InstanceGroupRole{kops.InstanceGroupRoleNode}},
+		{Name: "everywhere"},
+	}
+	hooks := []kops.HookSpec{
+		{Name: "apiserver-hook", Roles: []kops.InstanceGroupRole{kops.InstanceGroupRoleAPIServer}},
+		{Name: "node-hook", Roles: []kops.InstanceGroupRole{kops.InstanceGroupRoleNode}},
+	}
+
+	grid := []struct {
+		role       kops.InstanceGroupRole
+		wantAssets []string
+		wantHooks  []string
+	}{
+		{kops.InstanceGroupRoleAPIServer, []string{"apiserver-only", "everywhere"}, []string{"apiserver-hook"}},
+		{kops.InstanceGroupRoleAPIServer + sep + kops.InstanceGroupRoleScheduler, []string{"apiserver-only", "everywhere"}, []string{"apiserver-hook"}},
+		{kops.InstanceGroupRoleScheduler + sep + kops.InstanceGroupRoleAPIServer, []string{"apiserver-only", "everywhere"}, []string{"apiserver-hook"}},
+		{kops.InstanceGroupRoleScheduler, []string{"everywhere"}, nil},
+		{kops.InstanceGroupRoleNode, []string{"nodes-only", "everywhere"}, []string{"node-hook"}},
+	}
+
+	for _, g := range grid {
+		t.Run(string(g.role), func(t *testing.T) {
+			var gotAssets []string
+			for _, a := range filterFileAssets(assets, g.role) {
+				gotAssets = append(gotAssets, a.Name)
+			}
+			if !reflect.DeepEqual(gotAssets, g.wantAssets) {
+				t.Errorf("file assets for %q = %v, want %v", g.role, gotAssets, g.wantAssets)
+			}
+			var gotHooks []string
+			for _, h := range filterHooks(hooks, g.role) {
+				gotHooks = append(gotHooks, h.Name)
+			}
+			if !reflect.DeepEqual(gotHooks, g.wantHooks) {
+				t.Errorf("hooks for %q = %v, want %v", g.role, gotHooks, g.wantHooks)
+			}
+		})
 	}
 }

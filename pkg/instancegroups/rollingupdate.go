@@ -130,6 +130,12 @@ func (c *RollingUpdateCluster) RollingUpdate(ctx context.Context, groups map[str
 			masterGroups[k] = group
 		case group.InstanceGroup.Spec.Role.HasBastion():
 			bastionGroups[k] = group
+		case group.InstanceGroup.Spec.Role.IsControlPlaneType():
+			// Dedicated etcd, kube-scheduler and kube-controller-manager groups are part of the
+			// control plane, so they are rolled one at a time, with the control plane interval,
+			// like the full control-plane groups. This matters most for etcd, which loses
+			// quorum if its members are replaced together.
+			masterGroups[k] = group
 		default:
 			return fmt.Errorf("unknown group type for group %q", group.InstanceGroup.ObjectMeta.Name)
 		}

@@ -64,8 +64,18 @@ func (b *ServiceAccountsBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 			Email:       link.Email,
 			Lifecycle:   b.Lifecycle,
 		}
-		switch ig.Spec.Role {
-		case kops.InstanceGroupRoleAPIServer, kops.InstanceGroupRoleControlPlane:
+		// Every control-plane-type instance group (API server, etcd, scheduler, controller-manager
+		// and the full control plane) shares one service account, so the account must get the
+		// control-plane description and permissions whichever of those groups comes first.
+		// Keying off the first group's own role would leave the account without its project
+		// role whenever, say, an etcd-only group sorted first.
+		role := ig.Spec.Role.PrimaryRole()
+		if role.IsControlPlaneType() {
+			role = kops.InstanceGroupRoleControlPlane
+		}
+
+		switch role {
+		case kops.InstanceGroupRoleControlPlane:
 			serviceAccount.Description = new("kubernetes control-plane instances")
 		case kops.InstanceGroupRoleNode:
 			serviceAccount.Description = new("kubernetes worker nodes")
@@ -75,12 +85,6 @@ func (b *ServiceAccountsBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 			klog.Warningf("unknown instance role %q", ig.Spec.Role)
 		}
 		c.AddTask(serviceAccount)
-
-		role := ig.Spec.Role
-		if role.HasAPIServer() {
-			// Because these share a serviceaccount, we share a role
-			role = kops.InstanceGroupRoleControlPlane
-		}
 
 		if err := b.addInstanceGroupServiceAccountPermissions(c, serviceAccount, role); err != nil {
 			return err

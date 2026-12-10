@@ -377,6 +377,25 @@ func TestRollingUpdateUnknownRole(t *testing.T) {
 	assertGroupInstanceCount(t, cloud, "bastion-1", 1)
 }
 
+// TestRollingUpdateDedicatedControlPlaneRoles checks that instance groups dedicated to a single
+// control-plane component, and groups carrying several roles, are rolled rather than rejected.
+func TestRollingUpdateDedicatedControlPlaneRoles(t *testing.T) {
+	ctx := context.TODO()
+	c, cloud := getTestSetup()
+
+	groups := make(map[string]*cloudinstances.CloudInstanceGroup)
+	makeGroup(groups, c.K8sClient, cloud, "etcd-1", kopsapi.InstanceGroupRoleEtcd, 1, 1)
+	makeGroup(groups, c.K8sClient, cloud, "scheduler-1", kopsapi.InstanceGroupRoleScheduler, 1, 1)
+	makeGroup(groups, c.K8sClient, cloud, "kcm-1", kopsapi.InstanceGroupRoleAPIServer+kopsapi.RoleSeparator+kopsapi.InstanceGroupRoleKubeControllerManager, 1, 1)
+
+	err := c.RollingUpdate(ctx, groups, &kopsapi.InstanceGroupList{})
+	assert.NoError(t, err, "rolling update")
+
+	assertGroupInstanceCount(t, cloud, "etcd-1", 0)
+	assertGroupInstanceCount(t, cloud, "scheduler-1", 0)
+	assertGroupInstanceCount(t, cloud, "kcm-1", 0)
+}
+
 func TestRollingUpdateAllNeedUpdateFailsValidation(t *testing.T) {
 	ctx := context.TODO()
 	c, cloud := getTestSetup()

@@ -714,10 +714,9 @@ func (c *RollingUpdateCluster) drainNode(ctx context.Context, u *cloudinstances.
 	shouldDeregister := true
 	if !c.Options.DeregisterControlPlaneNodes {
 		if u.CloudInstanceGroup != nil && u.CloudInstanceGroup.InstanceGroup != nil {
-			role := u.CloudInstanceGroup.InstanceGroup.Spec.Role
-			switch role {
-			case api.InstanceGroupRoleAPIServer, api.InstanceGroupRoleControlPlane:
-				klog.Infof("skipping deregistration of instance %q, as part of instancegroup with role %q", u.ID, role)
+			ig := u.CloudInstanceGroup.InstanceGroup
+			if ig.RunsAPIServer() {
+				klog.Infof("skipping deregistration of instance %q, as part of instancegroup with role %q", u.ID, ig.Spec.Role)
 				shouldDeregister = false
 			}
 		}

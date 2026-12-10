@@ -636,7 +636,8 @@ func matchInstanceGroupRoles(roles []string) predicates.Predicate[*kops.Instance
 			if !ok {
 				continue
 			}
-			if ig.Spec.Role == instanceGroupRole {
+			// A group carrying several roles matches each of them.
+			if ig.Spec.Role.HasRole(instanceGroupRole) {
 				return true
 			}
 		}

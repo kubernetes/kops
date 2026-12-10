@@ -167,3 +167,13 @@ func TestKubeProxyBuilderARM64(t *testing.T) {
 		return builder.Build(target)
 	})
 }
+
+// TestKubeProxyBuilderDedicatedEtcd covers kube-proxy on a dedicated etcd instance, which runs it
+// when a CSI node plugin runs there too. Like every control-plane-type instance, it signs its own
+// kube-proxy certificate rather than bootstrapping through kops-controller, which it never does.
+func TestKubeProxyBuilderDedicatedEtcd(t *testing.T) {
+	RunGoldenTest(t, "tests/golden/dedicated-etcd", "kube-proxy", func(nodeupModelContext *NodeupModelContext, target *fi.NodeupModelBuilderContext) error {
+		builder := KubeProxyBuilder{NodeupModelContext: nodeupModelContext}
+		return builder.Build(target)
+	})
+}

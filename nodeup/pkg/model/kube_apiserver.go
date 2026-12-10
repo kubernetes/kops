@@ -588,9 +588,9 @@ func (b *KubeAPIServerBuilder) allAuthTokens() (map[string]string, error) {
 
 // buildPod is responsible for generating the kube-apiserver pod and thus manifest file
 func (b *KubeAPIServerBuilder) buildPod(ctx context.Context, kubeAPIServer *kops.KubeAPIServerConfig) (*v1.Pod, error) {
-	// we need to replace 127.0.0.1 for etcd urls with the dns names in case this apiserver is not
-	// running on master nodes
-	if !b.IsMaster {
+	// we need to replace 127.0.0.1 for etcd urls with the dns names in case etcd is not
+	// running on this instance
+	if !b.HostsEtcd {
 		clusterName := b.NodeupConfig.ClusterName
 		mainEtcdDNSName := "main.etcd.internal." + clusterName
 		eventsEtcdDNSName := "events.etcd.internal." + clusterName
@@ -626,6 +626,11 @@ func (b *KubeAPIServerBuilder) buildPod(ctx context.Context, kubeAPIServer *kops
 	flags, err := flagbuilder.BuildFlagsList(kubeAPIServer)
 	if err != nil {
 		return nil, fmt.Errorf("error building kube-apiserver flags: %v", err)
+	}
+	if b.NodeupConfig.APIServerConfig.DisableEndpointReconciler {
+		// Keep this API server out of the endpoints of the in-cluster "kubernetes" Service; see
+		// nodeup.APIServerConfig.DisableEndpointReconciler.
+		flags = append(flags, "--endpoint-reconciler-type=none")
 	}
 
 	pod := &v1.Pod{
