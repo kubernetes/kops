@@ -34,8 +34,9 @@ type InstanceGroup interface {
 	// InstallCNIAssets returns true if CNI network plugins need to be installed
 	InstallCNIAssets() bool
 
-	// HasGVisor returns true if the instance group runs the gVisor (runsc) runtime.
-	HasGVisor() bool
+	// GVisorSpec returns the gVisor (runsc) configuration for the instance group,
+	// or nil if the instance group does not run gVisor.
+	GVisorSpec() *kops.GVisorConfig
 
 	// KubeletSpec returns the KubeletConfigSpec for the instance group.
 	KubeletSpec() *kops.KubeletConfigSpec
@@ -80,8 +81,11 @@ func (m *instanceGroupModel) InstallCNIAssets() bool {
 	return m.cluster.InstallCNIAssets()
 }
 
-func (m *instanceGroupModel) HasGVisor() bool {
-	return m.ig.HasGVisor()
+func (m *instanceGroupModel) GVisorSpec() *kops.GVisorConfig {
+	if !m.ig.HasGVisor() {
+		return nil
+	}
+	return m.ig.Spec.Containerd.GVisor
 }
 
 func (m *instanceGroupModel) KubeletSpec() *kops.KubeletConfigSpec {

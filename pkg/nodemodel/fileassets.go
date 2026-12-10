@@ -156,7 +156,7 @@ func BuildKubernetesFileAssets(ig model.InstanceGroup, assetBuilder *assets.Asse
 		}
 
 		// gVisor is installed whether or not kOps installs containerd.
-		if ig.HasGVisor() {
+		if ig.GVisorSpec() != nil {
 			gVisorAsset, err := wellknownassets.FindGVisorAsset(ig, assetBuilder, arch)
 			if err != nil {
 				return nil, err

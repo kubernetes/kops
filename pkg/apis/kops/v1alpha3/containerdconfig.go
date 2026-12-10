@@ -114,4 +114,7 @@ type GVisorConfig struct {
 	// Platform is the gVisor execution platform: "systrap" (default, works
 	// everywhere including VMs) or "kvm" (bare-metal with KVM support).
 	Platform string `json:"platform,omitempty"`
+	// Version is the gVisor release to install, such as "20261109.0".
+	// Defaults to the release pinned by this version of kOps.
+	Version *string `json:"version,omitempty"`
 }
