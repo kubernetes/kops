@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"k8s.io/kops/pkg/apis/nodeup"
+	"k8s.io/kops/pkg/kopscontrollerclient"
 	"k8s.io/kops/upup/pkg/fi"
 )
 
@@ -35,8 +36,9 @@ func TestBuildBootstrapClient_UsesConfigServerWhenSet(t *testing.T) {
 		NodeupModelContext: &NodeupModelContext{
 			BootConfig: &nodeup.BootConfig{
 				ConfigServer: &nodeup.ConfigServerOptions{
-					Servers:       []string{"https://10.0.1.2:3988/", "https://[fd00::2]:3988/"},
-					TLSServerName: "kops-controller.internal.example.k8s.local",
+					Servers:        []string{"https://10.0.1.2:3988/", "https://[fd00::2]:3988/"},
+					TLSServerName:  "kops-controller.internal.example.k8s.local",
+					CACertificates: "config-server-ca-pem",
 				},
 			},
 			NodeupConfig: &nodeup.Config{
@@ -51,8 +53,17 @@ func TestBuildBootstrapClient_UsesConfigServerWhenSet(t *testing.T) {
 	if !reflect.DeepEqual(servers, wantServers) {
 		t.Fatalf("servers = %v, want %v", servers, wantServers)
 	}
-	if client.Backoff.Steps != perServerBootstrapBackoff.Steps {
-		t.Fatalf("client.Backoff.Steps = %d, want %d", client.Backoff.Steps, perServerBootstrapBackoff.Steps)
+	if got, want := string(client.CAs), "config-server-ca-pem"; got != want {
+		t.Fatalf("client.CAs = %q, want %q", got, want)
+	}
+	if got, want := client.Backoff, kopscontrollerclient.PerServerBackoff; got != want {
+		t.Fatalf("client.Backoff = %+v, want %+v", got, want)
+	}
+
+	b.BootConfig.ConfigServer.CACertificates = ""
+	client, _ = b.buildBootstrapClient(stubAuthenticator{})
+	if got, want := string(client.CAs), "ca-pem"; got != want {
+		t.Fatalf("with no config server CA, client.CAs = %q, want %q", got, want)
 	}
 }
 

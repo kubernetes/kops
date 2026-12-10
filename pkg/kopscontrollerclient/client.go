@@ -49,9 +49,8 @@ type Client struct {
 	BaseURL url.URL
 
 	// Backoff controls how long a single Query keeps retrying BaseURL before giving up.
-	// If unset, DefaultBackoff is used. Callers that have more than one server to try
-	// should set a shorter backoff, so that one unreachable server does not consume the
-	// whole budget.
+	// If unset, DefaultBackoff is used. Bootstrap callers can use PerServerBackoff
+	// so one unreachable server does not consume their entire retry budget.
 	Backoff wait.Backoff
 
 	httpClient *http.Client
@@ -68,6 +67,16 @@ var DefaultBackoff = wait.Backoff{
 	Jitter:   0.1,
 	Cap:      30 * time.Second,
 	Steps:    100,
+}
+
+// PerServerBackoff limits retries against one endpoint so bootstrap callers
+// can move on to the next server without spending their entire retry budget.
+var PerServerBackoff = wait.Backoff{
+	Duration: 1 * time.Second,
+	Factor:   2,
+	Jitter:   0.1,
+	Cap:      15 * time.Second,
+	Steps:    8,
 }
 
 func New(authenticator bootstrap.Authenticator, cas []byte, baseURL url.URL) *Client {

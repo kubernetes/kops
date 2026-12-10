@@ -717,17 +717,6 @@ func getRegion(ctx context.Context, bootConfig *nodeup.BootConfig) (string, erro
 // before giving up. It has to cover a control plane that is still coming up.
 const bootstrapTimeout = 45 * time.Minute
 
-// perServerBootstrapBackoff is how long a single server is tried before we move on to the
-// next one. Roughly a minute, so that a list of servers is traversed promptly while still
-// riding out a brief blip on a server that is otherwise healthy.
-var perServerBootstrapBackoff = wait.Backoff{
-	Duration: 1 * time.Second,
-	Factor:   2,
-	Jitter:   0.1,
-	Cap:      15 * time.Second,
-	Steps:    8,
-}
-
 // bootstrapRetryInterval is the period of the ticker that starts each pass over the servers.
 // It paces failures that return without a backoff, e.g. a DNS record holding the placeholder IP.
 const bootstrapRetryInterval = 10 * time.Second
@@ -821,7 +810,7 @@ func getNodeConfigFromServers(ctx context.Context, bootConfig *nodeup.BootConfig
 	// cluster lists the load balancer's IPv4 address alongside its IPv6 one, and only the
 	// latter is routable from the nodes. So give each server a short turn and keep cycling
 	// through the list, rather than spending the whole budget on whichever happens to sort first.
-	client.Backoff = perServerBootstrapBackoff
+	client.Backoff = kopscontrollerclient.PerServerBackoff
 
 	var response *nodeup.BootstrapResponse
 	var merr error
