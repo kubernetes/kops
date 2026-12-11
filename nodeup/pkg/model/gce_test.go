@@ -73,7 +73,7 @@ func TestGCEBuilderBuild(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "90-google.conf")
 			if test.existing {
-				if err := os.WriteFile(path, []byte("daemon,kern.* /dev/console\n"), 0o644); err != nil {
+				if err := os.WriteFile(path, []byte("daemon,kern.* /dev/console\n"), 0o600); err != nil {
 					t.Fatalf("writing %s: %v", path, err)
 				}
 			}
