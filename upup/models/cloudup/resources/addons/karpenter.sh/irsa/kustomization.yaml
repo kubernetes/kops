@@ -1,3 +1,6 @@
+# IRSA variant: the controller uses a projected service account token for AWS
+# credentials.
+#
 # To regenerate the manifest:
 #   cd upup/models/cloudup/resources/addons/karpenter.sh
 #   ./regenerate.sh

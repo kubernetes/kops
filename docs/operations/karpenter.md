@@ -7,9 +7,20 @@ On AWS, kOps supports managing an InstanceGroup with either Karpenter or an AWS 
 
 ## Prerequisites
 
-Managed Karpenter requires kOps 1.34+ and that [IAM Roles for Service Accounts (IRSA)](/cluster_spec#service-account-issuer-discovery-and-aws-iam-roles-for-service-accounts-irsa) be enabled for the cluster.
+Managed Karpenter requires kOps 1.34+.
 
 If an older version of Karpenter was installed, it must be uninstalled before installing the new version.
+
+## AWS credentials
+
+Karpenter runs on the control plane. With [IAM Roles for Service Accounts (IRSA)](/cluster_spec#service-account-issuer-discovery-and-aws-iam-roles-for-service-accounts-irsa), it uses a dedicated IAM role that only has the permissions Karpenter needs.
+
+### Without IRSA
+{{ kops_feature_table(kops_added_default='1.38') }}
+
+On a cluster without IRSA, Karpenter runs on the host network and uses the IAM role of the control plane instances, which kOps grants the Karpenter permissions. Every pod on the host network of a control plane node can use that role. Karpenter serves metrics on port 9444 and health probes on port 9445.
+
+The Karpenter permissions count towards the 10,240 character limit of the control plane role policy. `kops update cluster` fails when the policy exceeds the limit, which can happen when other addons that use the control plane role, such as the AWS Load Balancer Controller, are also enabled. Enable IRSA for such clusters.
 
 ## Installing
 
