@@ -2070,11 +2070,32 @@ func TestValidateServesWellKnownServices(t *testing.T) {
 		Description    string
 		Role           kops.InstanceGroupRole
 		Services       []kops.WellKnownService
+		FeatureFlag    bool
 		ExpectedErrors []string
+		ExpectedDetail string
 	}{
+		{
+			Description: "unset is allowed without the feature flag",
+			Role:        kops.InstanceGroupRoleAPIServer,
+		},
+		{
+			Description:    "rejected without the feature flag",
+			Role:           kops.InstanceGroupRoleAPIServer,
+			Services:       []kops.WellKnownService{kops.WellKnownServiceKubeAPIServerExternal},
+			ExpectedErrors: []string{"Forbidden::spec.servesWellKnownServices"},
+			ExpectedDetail: "ExperimentalRoles",
+		},
+		{
+			Description:    "explicitly empty list is also rejected without the feature flag",
+			Role:           kops.InstanceGroupRoleScheduler,
+			Services:       []kops.WellKnownService{},
+			ExpectedErrors: []string{"Forbidden::spec.servesWellKnownServices"},
+			ExpectedDetail: "ExperimentalRoles",
+		},
 		{
 			Description: "API server serving both endpoints",
 			Role:        kops.InstanceGroupRoleAPIServer,
+			FeatureFlag: true,
 			Services: []kops.WellKnownService{
 				kops.WellKnownServiceKubeAPIServerExternal,
 				kops.WellKnownServiceKubeAPIServerInternal,
@@ -2083,6 +2104,7 @@ func TestValidateServesWellKnownServices(t *testing.T) {
 		{
 			Description: "internal only, the shape a split control plane needs",
 			Role:        kops.InstanceGroupRoleAPIServer,
+			FeatureFlag: true,
 			Services: []kops.WellKnownService{
 				kops.WellKnownServiceKubeAPIServerInternal,
 				kops.WellKnownServiceKopsController,
@@ -2091,22 +2113,26 @@ func TestValidateServesWellKnownServices(t *testing.T) {
 		{
 			Description: "etcd serving etcd",
 			Role:        kops.InstanceGroupRoleEtcd,
+			FeatureFlag: true,
 			Services:    []kops.WellKnownService{kops.WellKnownServiceEtcdMain},
 		},
 		{
 			Description: "explicitly serving nothing",
 			Role:        kops.InstanceGroupRoleScheduler,
+			FeatureFlag: true,
 			Services:    []kops.WellKnownService{},
 		},
 		{
 			Description:    "unknown service",
 			Role:           kops.InstanceGroupRoleAPIServer,
+			FeatureFlag:    true,
 			Services:       []kops.WellKnownService{"not-a-service"},
 			ExpectedErrors: []string{"Unsupported value::spec.servesWellKnownServices[0]"},
 		},
 		{
 			Description: "duplicate service",
 			Role:        kops.InstanceGroupRoleAPIServer,
+			FeatureFlag: true,
 			Services: []kops.WellKnownService{
 				kops.WellKnownServiceKubeAPIServerInternal,
 				kops.WellKnownServiceKubeAPIServerInternal,
@@ -2116,18 +2142,21 @@ func TestValidateServesWellKnownServices(t *testing.T) {
 		{
 			Description:    "etcd group cannot serve the API server",
 			Role:           kops.InstanceGroupRoleEtcd,
+			FeatureFlag:    true,
 			Services:       []kops.WellKnownService{kops.WellKnownServiceKubeAPIServerInternal},
 			ExpectedErrors: []string{"Forbidden::spec.servesWellKnownServices[0]"},
 		},
 		{
 			Description:    "API server group cannot serve etcd it does not run",
 			Role:           kops.InstanceGroupRoleAPIServer,
+			FeatureFlag:    true,
 			Services:       []kops.WellKnownService{kops.WellKnownServiceEtcdMain},
 			ExpectedErrors: []string{"Forbidden::spec.servesWellKnownServices[0]"},
 		},
 		{
 			Description:    "node cannot serve kops-controller",
 			Role:           kops.InstanceGroupRoleNode,
+			FeatureFlag:    true,
 			Services:       []kops.WellKnownService{kops.WellKnownServiceKopsController},
 			ExpectedErrors: []string{"Forbidden::spec.servesWellKnownServices[0]"},
 		},
@@ -2135,12 +2164,22 @@ func TestValidateServesWellKnownServices(t *testing.T) {
 
 	for _, g := range grid {
 		t.Run(g.Description, func(t *testing.T) {
+			if g.FeatureFlag {
+				featureflag.ParseFlags("+ExperimentalRoles")
+				defer featureflag.ParseFlags("-ExperimentalRoles")
+			}
+
 			ig := createMinimalInstanceGroup()
 			ig.Spec.Role = g.Role
 			ig.Spec.ServesWellKnownServices = g.Services
 
 			errList := ValidateInstanceGroup(ig, nil, true)
 			testErrors(t, g.Description, errList, g.ExpectedErrors)
+			if g.ExpectedDetail != "" {
+				if agg := errList.ToAggregate(); agg == nil || !strings.Contains(agg.Error(), g.ExpectedDetail) {
+					t.Errorf("expected error detail containing %q, got %v", g.ExpectedDetail, errList)
+				}
+			}
 		})
 	}
 }
@@ -2150,11 +2189,32 @@ func TestValidateHostedComponents(t *testing.T) {
 		Description    string
 		Role           kops.InstanceGroupRole
 		Components     []kops.ClusterComponent
+		FeatureFlag    bool
 		ExpectedErrors []string
+		ExpectedDetail string
 	}{
+		{
+			Description: "unset is fine without the feature flag",
+			Role:        kops.InstanceGroupRoleAPIServer,
+		},
+		{
+			Description:    "rejected without the feature flag",
+			Role:           kops.InstanceGroupRoleAPIServer,
+			Components:     []kops.ClusterComponent{kops.ClusterComponentKopsController},
+			ExpectedErrors: []string{"Forbidden::spec.hostedComponents"},
+			ExpectedDetail: "ExperimentalRoles",
+		},
+		{
+			Description:    "explicitly empty list is also rejected without the feature flag",
+			Role:           kops.InstanceGroupRoleAPIServer,
+			Components:     []kops.ClusterComponent{},
+			ExpectedErrors: []string{"Forbidden::spec.hostedComponents"},
+			ExpectedDetail: "ExperimentalRoles",
+		},
 		{
 			Description: "the internal API server group hosts the cluster components",
 			Role:        kops.InstanceGroupRoleAPIServer,
+			FeatureFlag: true,
 			Components: []kops.ClusterComponent{
 				kops.ClusterComponentCloudControllerManager,
 				kops.ClusterComponentKopsController,
@@ -2166,16 +2226,19 @@ func TestValidateHostedComponents(t *testing.T) {
 		{
 			Description: "unset is fine",
 			Role:        kops.InstanceGroupRoleAPIServer,
+			FeatureFlag: true,
 		},
 		{
 			Description:    "unknown component",
 			Role:           kops.InstanceGroupRoleAPIServer,
+			FeatureFlag:    true,
 			Components:     []kops.ClusterComponent{"not-a-component"},
 			ExpectedErrors: []string{"Unsupported value::spec.hostedComponents[0]"},
 		},
 		{
 			Description: "duplicate component",
 			Role:        kops.InstanceGroupRoleAPIServer,
+			FeatureFlag: true,
 			Components: []kops.ClusterComponent{
 				kops.ClusterComponentKopsController,
 				kops.ClusterComponentKopsController,
@@ -2185,36 +2248,42 @@ func TestValidateHostedComponents(t *testing.T) {
 		{
 			Description:    "worker nodes cannot host cluster components",
 			Role:           kops.InstanceGroupRoleNode,
+			FeatureFlag:    true,
 			Components:     []kops.ClusterComponent{kops.ClusterComponentKopsController},
 			ExpectedErrors: []string{"Forbidden::spec.hostedComponents"},
 		},
 		{
 			Description:    "bastions cannot host cluster components",
 			Role:           kops.InstanceGroupRoleBastion,
+			FeatureFlag:    true,
 			Components:     []kops.ClusterComponent{kops.ClusterComponentKopsChannel},
 			ExpectedErrors: []string{"Forbidden::spec.hostedComponents"},
 		},
 		{
 			Description:    "an etcd group has no API server for the components to talk to",
 			Role:           kops.InstanceGroupRoleEtcd,
+			FeatureFlag:    true,
 			Components:     []kops.ClusterComponent{kops.ClusterComponentCloudControllerManager},
 			ExpectedErrors: []string{"Forbidden::spec.hostedComponents"},
 		},
 		{
 			Description:    "a scheduler group has no API server for the components to talk to",
 			Role:           kops.InstanceGroupRoleScheduler,
+			FeatureFlag:    true,
 			Components:     []kops.ClusterComponent{kops.ClusterComponentKopsController},
 			ExpectedErrors: []string{"Forbidden::spec.hostedComponents"},
 		},
 		{
 			Description:    "the scheduler taint on an API server and scheduler group repels kops-controller",
 			Role:           kops.InstanceGroupRoleAPIServer + kops.RoleSeparator + kops.InstanceGroupRoleScheduler,
+			FeatureFlag:    true,
 			Components:     []kops.ClusterComponent{kops.ClusterComponentKopsController},
 			ExpectedErrors: []string{"Forbidden::spec.hostedComponents"},
 		},
 		{
 			Description:    "the controller-manager taint on an API server and controller-manager group repels kops-controller",
 			Role:           kops.InstanceGroupRoleAPIServer + kops.RoleSeparator + kops.InstanceGroupRoleKubeControllerManager,
+			FeatureFlag:    true,
 			Components:     []kops.ClusterComponent{kops.ClusterComponentKopsController},
 			ExpectedErrors: []string{"Forbidden::spec.hostedComponents"},
 		},
@@ -2222,12 +2291,22 @@ func TestValidateHostedComponents(t *testing.T) {
 
 	for _, g := range grid {
 		t.Run(g.Description, func(t *testing.T) {
+			if g.FeatureFlag {
+				featureflag.ParseFlags("+ExperimentalRoles")
+				defer featureflag.ParseFlags("-ExperimentalRoles")
+			}
+
 			ig := createMinimalInstanceGroup()
 			ig.Spec.Role = g.Role
 			ig.Spec.HostedComponents = g.Components
 
 			errList := ValidateInstanceGroup(ig, nil, true)
 			testErrors(t, g.Description, errList, g.ExpectedErrors)
+			if g.ExpectedDetail != "" {
+				if agg := errList.ToAggregate(); agg == nil || !strings.Contains(agg.Error(), g.ExpectedDetail) {
+					t.Errorf("expected error detail containing %q, got %v", g.ExpectedDetail, errList)
+				}
+			}
 		})
 	}
 }
