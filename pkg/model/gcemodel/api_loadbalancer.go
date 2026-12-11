@@ -239,6 +239,11 @@ func (b *APILoadBalancerBuilder) createInternalLB(c *fi.CloudupModelBuilderConte
 		return err
 	}
 
+	var allowGlobalAccess *bool
+	if b.isMultiRegion() {
+		allowGlobalAccess = new(true)
+	}
+
 	for _, sn := range b.Cluster.Spec.Networking.Subnets {
 		var subnet *gcetasks.Subnet
 		for _, ig := range b.AllInstanceGroups {
@@ -271,6 +276,7 @@ func (b *APILoadBalancerBuilder) createInternalLB(c *fi.CloudupModelBuilderConte
 			IPAddress:           ipAddress,
 			IPProtocol:          "TCP",
 			LoadBalancingScheme: new("INTERNAL"),
+			AllowGlobalAccess:   allowGlobalAccess,
 			Network:             network,
 			Subnetwork:          subnet,
 			Labels: map[string]string{
@@ -289,6 +295,7 @@ func (b *APILoadBalancerBuilder) createInternalLB(c *fi.CloudupModelBuilderConte
 				IPAddress:           ipAddress,
 				IPProtocol:          "TCP",
 				LoadBalancingScheme: new("INTERNAL"),
+				AllowGlobalAccess:   allowGlobalAccess,
 				Network:             network,
 				Subnetwork:          subnet,
 				Labels: map[string]string{
@@ -323,6 +330,7 @@ func (b *APILoadBalancerBuilder) createInternalLB(c *fi.CloudupModelBuilderConte
 				IPAddress:           ipAddress,
 				IPProtocol:          "TCP",
 				LoadBalancingScheme: new("INTERNAL"),
+				AllowGlobalAccess:   allowGlobalAccess,
 				Network:             network,
 				Subnetwork:          subnet,
 				Labels: map[string]string{
@@ -340,6 +348,21 @@ func (b *APILoadBalancerBuilder) createInternalLB(c *fi.CloudupModelBuilderConte
 	}
 
 	return nil
+}
+
+func (b *APILoadBalancerBuilder) isMultiRegion() bool {
+	seen := ""
+	for _, sn := range b.Cluster.Spec.Networking.Subnets {
+		if sn.Region == "" {
+			continue
+		}
+		if seen == "" {
+			seen = sn.Region
+		} else if sn.Region != seen {
+			return true
+		}
+	}
+	return false
 }
 
 // linkToInstanceGroupManager returns a link to the MIG of an instance group in a zone. The MIGs of
