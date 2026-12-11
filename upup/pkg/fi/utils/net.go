@@ -22,7 +22,6 @@ import (
 	"net"
 	"regexp"
 	"strconv"
-	"strings"
 
 	"github.com/apparentlymart/go-cidr/cidr"
 )
@@ -36,25 +35,6 @@ func IsIPv6IP(s string) bool {
 
 	// Must NOT convert to IPv4
 	if ip.To4() != nil {
-		return false
-	}
-
-	return true
-}
-
-// IsIPv4CIDR checks if a string is a valid IPv4 CIDR.
-func IsIPv4CIDR(s string) bool {
-	ip, _, err := net.ParseCIDR(s)
-	if err != nil {
-		return false
-	}
-
-	// Must convert to IPv4
-	if ip.To4() == nil {
-		return false
-	}
-	// Must NOT contain ":"
-	if strings.Contains(s, ":") {
 		return false
 	}
 

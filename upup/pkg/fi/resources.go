@@ -18,13 +18,10 @@ package fi
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
-
-	"k8s.io/kops/util/pkg/vfs"
 )
 
 type Resource interface {
@@ -176,30 +173,6 @@ func (r *FileResource) Open() (io.Reader, error) {
 		return nil, fmt.Errorf("error opening file %q: %v", r.Path, err)
 	}
 	return in, err
-}
-
-type VFSResource struct {
-	Path vfs.Path
-}
-
-var _ Resource = (*VFSResource)(nil)
-
-func NewVFSResource(path vfs.Path) *VFSResource {
-	return &VFSResource{Path: path}
-}
-
-func (r *VFSResource) Open() (io.Reader, error) {
-	ctx := context.TODO()
-
-	data, err := r.Path.ReadFile(ctx)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, err
-		}
-		return nil, fmt.Errorf("error opening file %q: %v", r.Path, err)
-	}
-	b := bytes.NewBuffer(data)
-	return b, err
 }
 
 type TaskDependentResource[T SubContext] struct {

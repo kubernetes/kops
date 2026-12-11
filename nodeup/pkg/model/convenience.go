@@ -26,11 +26,6 @@ func s(v string) *string {
 	return new(v)
 }
 
-// b returns a pointer to a boolean
-func b(v bool) *bool {
-	return new(v)
-}
-
 // buildContainerRuntimeEnvironmentVars just converts a series of keypairs to docker environment variables switches
 func buildContainerRuntimeEnvironmentVars(env map[string]string) []string {
 	var list []string
