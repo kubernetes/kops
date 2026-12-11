@@ -846,7 +846,16 @@ func validateInstanceGroupRoles(g *kops.InstanceGroup) field.ErrorList {
 // that the instance group has a role capable of serving it.
 func validateServesWellKnownServices(g *kops.InstanceGroup) field.ErrorList {
 	allErrs := field.ErrorList{}
+	if g.Spec.ServesWellKnownServices == nil {
+		return allErrs
+	}
+
 	basePath := field.NewPath("spec", "servesWellKnownServices")
+	if !featureflag.ExperimentalRoles.Enabled() {
+		allErrs = append(allErrs, field.Forbidden(basePath,
+			"spec.servesWellKnownServices requires the ExperimentalRoles feature flag"))
+		return allErrs
+	}
 
 	var supported []string
 	for _, service := range kops.AllWellKnownServices {
@@ -893,7 +902,16 @@ func validateServesWellKnownServices(g *kops.InstanceGroup) field.ErrorList {
 // the instance group is one it can be placed on.
 func validateHostedComponents(g *kops.InstanceGroup) field.ErrorList {
 	allErrs := field.ErrorList{}
+	if g.Spec.HostedComponents == nil {
+		return allErrs
+	}
+
 	basePath := field.NewPath("spec", "hostedComponents")
+	if !featureflag.ExperimentalRoles.Enabled() {
+		allErrs = append(allErrs, field.Forbidden(basePath,
+			"spec.hostedComponents requires the ExperimentalRoles feature flag"))
+		return allErrs
+	}
 
 	var supported []string
 	for _, component := range kops.AllClusterComponents {
