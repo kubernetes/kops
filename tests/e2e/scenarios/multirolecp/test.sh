@@ -27,14 +27,17 @@ fail=0
 
 function expect_label() {
   local ig="$1" label="$2"
-  local node
+  local node matched
   node=$(kubectl get nodes -l "kops.k8s.io/instancegroup=${ig}" -o name | head -1)
   if [[ -z "${node}" ]]; then
     echo "FAIL: no node found for instance group ${ig}"
     fail=1
     return
   fi
-  if kubectl get "${node}" -o jsonpath="{.metadata.labels['${label//./\\.}']}" | grep -q . ; then
+  # Role and component labels carry empty-string values, so check key existence via label
+  # selector rather than jsonpath (which prints empty output for "" values).
+  matched=$(kubectl get nodes -l "kops.k8s.io/instancegroup=${ig},${label}" -o name)
+  if [[ -n "${matched}" ]]; then
     echo "ok: ${ig} has ${label}"
   else
     echo "FAIL: ${ig} is missing ${label}"
@@ -44,14 +47,15 @@ function expect_label() {
 
 function expect_no_label() {
   local ig="$1" label="$2"
-  local node
+  local node matched
   node=$(kubectl get nodes -l "kops.k8s.io/instancegroup=${ig}" -o name | head -1)
   if [[ -z "${node}" ]]; then
     echo "FAIL: no node found for instance group ${ig}"
     fail=1
     return
   fi
-  if kubectl get "${node}" -o jsonpath="{.metadata.labels['${label//./\\.}']}" | grep -q . ; then
+  matched=$(kubectl get nodes -l "kops.k8s.io/instancegroup=${ig},${label}" -o name)
+  if [[ -n "${matched}" ]]; then
     echo "FAIL: ${ig} unexpectedly has ${label}"
     fail=1
   else
