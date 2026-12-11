@@ -326,6 +326,7 @@ func (c *NodeUpCommand) Run(out io.Writer) error {
 	loader.Builders = append(loader.Builders, &model.CrictlBuilder{NodeupModelContext: modelContext})
 	// Cloud-specific configuration
 	loader.Builders = append(loader.Builders, &model.AzureBuilder{NodeupModelContext: modelContext})
+	loader.Builders = append(loader.Builders, &model.GCEBuilder{NodeupModelContext: modelContext})
 	loader.Builders = append(loader.Builders, &model.LinodeBuilder{NodeupModelContext: modelContext})
 
 	loader.Builders = append(loader.Builders, &networking.CommonBuilder{NodeupModelContext: modelContext})
