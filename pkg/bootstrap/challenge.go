@@ -17,6 +17,8 @@ limitations under the License.
 package bootstrap
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	cryptorand "crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
@@ -26,7 +28,6 @@ import (
 	"time"
 
 	"k8s.io/klog/v2"
-	"k8s.io/kops/pkg/pki"
 )
 
 func randomBytes(length int) []byte {
@@ -53,15 +54,19 @@ func challengeServerHostName(clusterName string) string {
 	return "challenge-server." + clusterName
 }
 
+// BuildChallengeServerCertificate builds the self-signed certificate that the challenge
+// server on a node presents to kops-controller. The certificate is used while that
+// server runs and never stored, so it gets an ECDSA P-384 key: generating one takes
+// much less time than generating an RSA key.
 func BuildChallengeServerCertificate(clusterName string) (*tls.Certificate, error) {
 	serverName := challengeServerHostName(clusterName)
 
-	privateKey, err := pki.GeneratePrivateKey()
+	privateKey, err := ecdsa.GenerateKey(elliptic.P384(), cryptorand.Reader)
 	if err != nil {
-		return nil, fmt.Errorf("generating ecdsa key: %w", err)
+		return nil, fmt.Errorf("generating private key: %w", err)
 	}
 
-	keyUsage := x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment
+	keyUsage := x509.KeyUsageDigitalSignature
 
 	now := time.Now()
 	notBefore := now.Add(-15 * time.Minute)
@@ -82,7 +87,7 @@ func BuildChallengeServerCertificate(clusterName string) (*tls.Certificate, erro
 
 	template.DNSNames = append(template.DNSNames, serverName)
 
-	der, err := x509.CreateCertificate(cryptorand.Reader, &template, &template, privateKey.Key.Public(), privateKey.Key)
+	der, err := x509.CreateCertificate(cryptorand.Reader, &template, &template, privateKey.Public(), privateKey)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create certificate: %w", err)
 	}
@@ -92,7 +97,7 @@ func BuildChallengeServerCertificate(clusterName string) (*tls.Certificate, erro
 		return nil, fmt.Errorf("failed to parse certificate: %w", err)
 	}
 	tlsCertificate := &tls.Certificate{
-		PrivateKey:  privateKey.Key,
+		PrivateKey:  privateKey,
 		Certificate: [][]byte{parsed.Raw},
 		Leaf:        parsed,
 	}
