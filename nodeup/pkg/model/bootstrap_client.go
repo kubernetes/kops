@@ -112,15 +112,10 @@ func (b BootstrapClientBuilder) Build(c *fi.NodeupModelBuilderContext) error {
 		return fmt.Errorf("unsupported cloud provider for authenticator %q", b.CloudProvider())
 	}
 
-	baseURL := url.URL{
-		Scheme: "https",
-		Host:   net.JoinHostPort("kops-controller.internal."+b.NodeupConfig.ClusterName, strconv.Itoa(wellknownports.KopsControllerPort)),
-		Path:   "/",
-	}
-
-	bootstrapClient := kopscontrollerclient.New(authenticator, []byte(b.NodeupConfig.CAs[fi.CertificateIDCA]), baseURL)
+	bootstrapClient, servers := b.buildBootstrapClient(authenticator)
 	bootstrapClientTask := &nodetasks.BootstrapClientTask{
 		Client:     bootstrapClient,
+		Servers:    servers,
 		Certs:      b.bootstrapCerts,
 		KeypairIDs: b.bootstrapKeypairIDs,
 	}
@@ -134,6 +129,28 @@ func (b BootstrapClientBuilder) Build(c *fi.NodeupModelBuilderContext) error {
 
 	c.AddTask(bootstrapClientTask)
 	return nil
+}
+
+func (b BootstrapClientBuilder) buildBootstrapClient(authenticator bootstrap.Authenticator) (*kopscontrollerclient.Client, []string) {
+	caCertificates := b.NodeupConfig.CAs[fi.CertificateIDCA]
+	if b.BootConfig != nil && b.BootConfig.ConfigServer != nil && len(b.BootConfig.ConfigServer.Servers) > 0 {
+		configServer := b.BootConfig.ConfigServer
+		if configServer.CACertificates != "" {
+			caCertificates = configServer.CACertificates
+		}
+		client := kopscontrollerclient.NewWithTLSServerName(authenticator, []byte(caCertificates), url.URL{}, configServer.TLSServerName)
+		if len(configServer.Servers) > 1 {
+			client.Backoff = kopscontrollerclient.PerServerBackoff
+		}
+		return client, configServer.Servers
+	}
+
+	baseURL := url.URL{
+		Scheme: "https",
+		Host:   net.JoinHostPort("kops-controller.internal."+b.NodeupConfig.ClusterName, strconv.Itoa(wellknownports.KopsControllerPort)),
+		Path:   "/",
+	}
+	return kopscontrollerclient.New(authenticator, []byte(caCertificates), baseURL), nil
 }
 
 var _ fi.NodeupModelBuilder = &BootstrapClientBuilder{}
