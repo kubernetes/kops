@@ -37,14 +37,6 @@ type UnstructuredClient struct {
 	restMapper meta.RESTMapper
 }
 
-// NewUnstructuredClient constructs an UnstructuredClient
-func NewUnstructuredClient(options Options) *UnstructuredClient {
-	return &UnstructuredClient{
-		client:     options.Client,
-		restMapper: options.RESTMapper,
-	}
-}
-
 // dynamicResource is a helper to get the resource for a gvk (with the namespace)
 // It returns an error if a namespace is provided for a cluster-scoped resource,
 // or no namespace is provided for a namespace-scoped resource.

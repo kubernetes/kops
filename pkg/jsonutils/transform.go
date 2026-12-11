@@ -24,24 +24,12 @@ import (
 
 // Transformer is used to transform JSON values
 type Transformer struct {
-	stringTransforms []func(path string, value string) (string, error)
-	objectTransforms []func(path string, value map[string]any) error
-	sliceTransforms  []func(path string, value []any) ([]any, error)
+	sliceTransforms []func(path string, value []any) ([]any, error)
 }
 
 // NewTransformer is the constructor for a Transformer
 func NewTransformer() *Transformer {
 	return &Transformer{}
-}
-
-// AddStringTransform adds a function that will be called for each string value in the JSON tree
-func (t *Transformer) AddStringTransform(fn func(path string, value string) (string, error)) {
-	t.stringTransforms = append(t.stringTransforms, fn)
-}
-
-// AddObjectTransform adds a function that will be called for each object in the JSON tree
-func (t *Transformer) AddObjectTransform(fn func(path string, value map[string]any) error) {
-	t.objectTransforms = append(t.objectTransforms, fn)
 }
 
 // AddSliceTransform adds a function that will be called for each slice in the JSON tree
@@ -68,22 +56,14 @@ func (o *Transformer) visitAny(v any, path string) (any, error) {
 		return v, nil
 	case []any:
 		return o.visitSlice(v, path)
-	case int64, float64, bool:
-		return o.visitPrimitive(v, path)
-	case string:
-		return o.visitString(v, path)
+	case int64, float64, bool, string:
+		return v, nil
 	default:
 		return nil, fmt.Errorf("unhandled type at path %q: %T", path, v)
 	}
 }
 
 func (o *Transformer) visitMap(m map[string]any, path string) error {
-	for _, fn := range o.objectTransforms {
-		if err := fn(path, m); err != nil {
-			return err
-		}
-	}
-
 	for k, v := range m {
 		childPath := path + "." + k
 
@@ -145,21 +125,4 @@ func SortSlice(s []any) ([]any, error) {
 	}
 
 	return out, nil
-}
-
-// visitPrimitive is a helper function that visits a primitive value in the JSON tree
-func (o *Transformer) visitPrimitive(v any, _ string) (any, error) {
-	return v, nil
-}
-
-// visitString is a helper function that visits a string value in the JSON tree
-func (o *Transformer) visitString(v string, path string) (string, error) {
-	for _, fn := range o.stringTransforms {
-		var err error
-		v, err = fn(path, v)
-		if err != nil {
-			return "", err
-		}
-	}
-	return v, nil
 }
