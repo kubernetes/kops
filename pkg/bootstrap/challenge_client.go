@@ -18,6 +18,9 @@ package bootstrap
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	cryptorand "crypto/rand"
 	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
@@ -42,22 +45,30 @@ func NewChallengeClient(keystore pki.Keystore) (*ChallengeClient, error) {
 	}, nil
 }
 
+// getClientCertificate issues the client certificate to present to the challenge server.
+// The certificate is used for a single challenge and never stored, so it gets an
+// ECDSA P-384 key: generating one is fast enough to do on every bootstrap request.
 func (c *ChallengeClient) getClientCertificate(ctx context.Context, clusterName string) (*tls.Certificate, error) {
 	subject := challengeKopsControllerSubject(clusterName)
 
-	certificate, privateKey, _, err := pki.IssueCert(ctx, &pki.IssueCertRequest{
-		Validity: 1 * time.Hour,
-		Signer:   fi.CertificateIDCA,
-		Type:     "client",
-		Subject:  subject,
+	key, err := ecdsa.GenerateKey(elliptic.P384(), cryptorand.Reader)
+	if err != nil {
+		return nil, fmt.Errorf("error generating private key: %w", err)
+	}
+
+	certificate, _, _, err := pki.IssueCert(ctx, &pki.IssueCertRequest{
+		Validity:   1 * time.Hour,
+		Signer:     fi.CertificateIDCA,
+		Type:       "client",
+		Subject:    subject,
+		PrivateKey: &pki.PrivateKey{Key: key},
 	}, c.keystore)
 	if err != nil {
 		return nil, fmt.Errorf("error creating certificate: %w", err)
 	}
 
-	// TODO: Caching and rotation
 	clientCertificate := &tls.Certificate{
-		PrivateKey:  privateKey.Key,
+		PrivateKey:  key,
 		Certificate: [][]byte{certificate.Certificate.Raw},
 		Leaf:        certificate.Certificate,
 	}
