@@ -37,11 +37,6 @@ func (e *MethodNotFoundError) Error() string {
 	return fmt.Sprintf("method %s not found on %T", e.Name, e.Target)
 }
 
-func IsMethodNotFound(err error) bool {
-	_, ok := err.(*MethodNotFoundError)
-	return ok
-}
-
 // JSONMergeStruct merges src into dest
 // It uses a JSON marshal & unmarshal, so only fields that are JSON-visible will be copied
 // If both source and destination has a value for a field, source takes presedence
