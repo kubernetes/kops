@@ -112,12 +112,36 @@ func listInstances(cloud fi.Cloud, clusterInfo resources.ClusterInfo) ([]*resour
 			ID:      strconv.Itoa(instance.ID),
 			Type:    resourceTypeInstance,
 			Deleter: deleteInstance,
+			Dumper:  dumpInstance,
 			Blocks:  blocks,
 			Obj:     instance,
 		})
 	}
 
 	return resourceTrackers, nil
+}
+
+func dumpInstance(op *resources.DumpOperation, r *resources.Resource) error {
+	vm := r.Obj.(linodego.Instance)
+	i := &resources.Instance{Name: r.ID, SSHUser: "root"}
+	for _, ip := range vm.IPv4 {
+		if ip.IsPrivate() {
+			i.PrivateAddresses = append(i.PrivateAddresses, ip.String())
+		} else if ip.IsGlobalUnicast() {
+			i.PublicAddresses = append(i.PublicAddresses, ip.String())
+		}
+	}
+	if vm.IPv6 != "" {
+		addr, _, _ := strings.Cut(vm.IPv6, "/")
+		i.PublicAddresses = append(i.PublicAddresses, addr)
+	}
+	for _, tag := range vm.Tags {
+		if role, ok := strings.CutPrefix(tag, cloudlinode.TagKubernetesInstanceRole+":"); ok {
+			i.Roles = append(i.Roles, role)
+		}
+	}
+	op.Dump.Instances = append(op.Dump.Instances, i)
+	return nil
 }
 
 func listFirewalls(cloud fi.Cloud, clusterInfo resources.ClusterInfo) ([]*resources.Resource, error) {

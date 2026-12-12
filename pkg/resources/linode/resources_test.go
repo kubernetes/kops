@@ -18,6 +18,7 @@ package linode
 
 import (
 	"errors"
+	"net"
 	"reflect"
 	"sort"
 	"testing"
@@ -38,7 +39,8 @@ func TestListResources(t *testing.T) {
 			{ID: 901, Label: "example-k8s-local-us-east", IPv4: "172.16.1.0/16"},
 		},
 		ListInstancesResponse: []linodego.Instance{
-			{ID: 1001, Label: "nodes-us-east-0001", Tags: []string{"kops.k8s.io/cluster:example.k8s.local"}},
+			{ID: 1001, Label: "nodes-us-east-0001", Tags: []string{"kops.k8s.io/cluster:example.k8s.local", linode.TagKubernetesInstanceRole + ":Node"},
+				IPv4: []net.IP{net.ParseIP("10.0.0.1"), net.ParseIP("203.0.113.1")}, IPv6: "2001:db8::1/64"},
 		},
 		ListInterfacesResponses: map[int][]linodego.LinodeInterface{
 			1001: {{VPC: &linodego.VPCInterface{SubnetID: 901}}},
@@ -53,6 +55,24 @@ func TestListResources(t *testing.T) {
 	resourceMap, err := ListResources(cloud, resources.ClusterInfo{Name: "example.k8s.local"})
 	if err != nil {
 		t.Fatalf("ListResources returned error: %v", err)
+	}
+
+	dump, err := resources.BuildDump(t.Context(), cloud, resourceMap)
+	if err != nil {
+		t.Fatalf("BuildDump() unexpected error: %v", err)
+	}
+	if len(dump.Instances) != 1 {
+		t.Fatalf("len(Instances) = %d, want 1", len(dump.Instances))
+	}
+	wantInstance := &resources.Instance{
+		Name:             "1001",
+		SSHUser:          "root",
+		Roles:            []string{"Node"},
+		PublicAddresses:  []string{"203.0.113.1", "2001:db8::1"},
+		PrivateAddresses: []string{"10.0.0.1"},
+	}
+	if !reflect.DeepEqual(dump.Instances[0], wantInstance) {
+		t.Fatalf("dumped instance = %+v, want %+v", dump.Instances[0], wantInstance)
 	}
 
 	wantKeys := []string{"instance:1001", "ssh-key:801", "subnet:901", "vpc:701"}
