@@ -129,12 +129,37 @@ func listServers(cloud fi.Cloud, clusterName string) ([]*resources.Resource, err
 			ID:      server.ID,
 			Type:    resourceTypeServer,
 			Deleter: deleteServer,
+			Dumper:  dumpServer,
 			Obj:     server,
 		}
 		resourceTrackers = append(resourceTrackers, resourceTracker)
 	}
 
 	return resourceTrackers, nil
+}
+
+func dumpServer(op *resources.DumpOperation, r *resources.Resource) error {
+	server := r.Obj.(*instance.Server)
+	i := &resources.Instance{Name: server.ID, SSHUser: "root"}
+	if role := scaleway.InstanceRoleFromTags(server.Tags); role != "" {
+		i.Roles = []string{role}
+	}
+	for _, ip := range server.PublicIPs {
+		if ip != nil && ip.Address != nil {
+			i.PublicAddresses = append(i.PublicAddresses, ip.Address.String())
+		}
+	}
+	// Fallback for legacy non-routed Scaleway servers that only populate PublicIP.
+	//lint:ignore SA1019 fallback for legacy Scaleway servers without PublicIPs
+	if len(i.PublicAddresses) == 0 && server.PublicIP != nil && server.PublicIP.Address != nil {
+		//lint:ignore SA1019 fallback for legacy Scaleway servers without PublicIPs
+		i.PublicAddresses = append(i.PublicAddresses, server.PublicIP.Address.String())
+	}
+	if server.PrivateIP != nil && *server.PrivateIP != "" {
+		i.PrivateAddresses = []string{*server.PrivateIP}
+	}
+	op.Dump.Instances = append(op.Dump.Instances, i)
+	return nil
 }
 
 func listServerIPs(cloud fi.Cloud, clusterName string) ([]*resources.Resource, error) {

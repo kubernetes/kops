@@ -269,6 +269,7 @@ func (d *deployer) resolveSSHUserFromCluster() {
 	}
 
 	d.SSHUser = sshUser
+	d.sshUserInferred = true
 	klog.V(1).Infof("Determined SSH user from the cluster: [%s]", d.SSHUser)
 }
 

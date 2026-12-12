@@ -49,7 +49,7 @@ var (
 	_ cloudinstances.GroupInstanceStatusReporter = (*mockCloud)(nil)
 )
 
-func (c *mockCloud) GetCloudGroups(cluster *kops.Cluster, instancegroups []*kops.InstanceGroup, warnUnmatched bool, nodes []v1.Node) (map[string]*cloudinstances.CloudInstanceGroup, error) {
+func (c *mockCloud) GetCloudGroups(_ *kops.Cluster, _ []*kops.InstanceGroup, _ bool, _ []v1.Node) (map[string]*cloudinstances.CloudInstanceGroup, error) {
 	return c.groups, nil
 }
 
@@ -133,8 +133,19 @@ func TestDumpCloudInstanceGroups(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	err := DumpCloudInstanceGroups(ctx, cloud, cluster, []*kops.InstanceGroup{controlPlaneIG, nodeIG}, nil, dir)
+	a, err := NewArtifacts(dir)
 	require.NoError(t, err)
+	_, err = a.DumpCloudInstanceGroups(ctx, cloud, cluster, []*kops.InstanceGroup{controlPlaneIG, nodeIG}, nil)
+	require.NoError(t, err)
+	require.NoError(t, a.Close())
+	s := readSummary(t, dir)
+	require.Len(t, s.CloudGroups, 2)
+	assert.Equal(t, 1, s.CloudGroups[0].Target)
+	assert.Equal(t, 0, s.CloudGroups[0].Instances)
+	assert.Equal(t, 1, s.CloudGroups[1].Registered)
+	require.Len(t, s.CloudGroups[0].Failures, 2)
+	assert.Contains(t, s.CloudGroups[0].Failures[0], "InsufficientInstanceCapacity")
+	assert.Contains(t, s.CloudGroups[0].Failures[1], "ZONE_RESOURCE_POOL_EXHAUSTED_WITH_DETAILS")
 
 	b, err := os.ReadFile(path.Join(dir, CloudInstanceGroupsFileName))
 	require.NoError(t, err)
@@ -195,7 +206,11 @@ func TestDumpCloudInstanceGroupsWithoutOptionalCapabilities(t *testing.T) {
 	require.False(t, isStatusReporter, "fixture must not implement GroupInstanceStatusReporter")
 
 	dir := t.TempDir()
-	require.NoError(t, DumpCloudInstanceGroups(ctx, cloud, cluster, []*kops.InstanceGroup{ig}, nil, dir))
+	a, err := NewArtifacts(dir)
+	require.NoError(t, err)
+	_, err = a.DumpCloudInstanceGroups(ctx, cloud, cluster, []*kops.InstanceGroup{ig}, nil)
+	require.NoError(t, err)
+	require.NoError(t, a.Close())
 
 	b, err := os.ReadFile(path.Join(dir, CloudInstanceGroupsFileName))
 	require.NoError(t, err)
@@ -216,6 +231,6 @@ type basicMockCloud struct {
 	groups map[string]*cloudinstances.CloudInstanceGroup
 }
 
-func (c *basicMockCloud) GetCloudGroups(cluster *kops.Cluster, instancegroups []*kops.InstanceGroup, warnUnmatched bool, nodes []v1.Node) (map[string]*cloudinstances.CloudInstanceGroup, error) {
+func (c *basicMockCloud) GetCloudGroups(_ *kops.Cluster, _ []*kops.InstanceGroup, _ bool, _ []v1.Node) (map[string]*cloudinstances.CloudInstanceGroup, error) {
 	return c.groups, nil
 }

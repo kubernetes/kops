@@ -18,6 +18,7 @@ package resources
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 
@@ -40,7 +41,7 @@ type DumpOperation struct {
 	Dump *Dump
 }
 
-// BuildDump gathers information about the cluster and returns an object for dumping
+// BuildDump retains usable inventory even if individual resources fail.
 func BuildDump(ctx context.Context, cloud fi.Cloud, resources map[string]*Resource) (*Dump, error) {
 	dump := &Dump{}
 	op := &DumpOperation{
@@ -49,19 +50,24 @@ func BuildDump(ctx context.Context, cloud fi.Cloud, resources map[string]*Resour
 		Dump:    dump,
 	}
 
+	var errs []error
 	for k, r := range resources {
-		if r.Dumper == nil {
+		if err := ctx.Err(); err != nil {
+			errs = append(errs, err)
+			break
+		}
+		if r == nil || r.Dumper == nil {
 			klog.V(8).Infof("skipping dump of %q (does not have Dumper)", k)
 			continue
 		}
 
 		err := r.Dumper(op, r)
 		if err != nil {
-			return nil, fmt.Errorf("error dumping %q: %v", k, err)
+			errs = append(errs, fmt.Errorf("error dumping %q: %w", k, err))
 		}
 	}
 
 	sort.SliceStable(dump.Instances, func(i, j int) bool { return dump.Instances[i].Name < dump.Instances[j].Name })
 
-	return dump, nil
+	return dump, errors.Join(errs...)
 }

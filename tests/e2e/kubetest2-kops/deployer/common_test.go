@@ -26,6 +26,61 @@ import (
 	"k8s.io/kops/tests/e2e/kubetest2-kops/builder"
 )
 
+func TestDumpClusterLogsSSHUser(t *testing.T) {
+	tests := []struct {
+		user         string
+		inferred     bool
+		wantOverride bool
+	}{
+		{user: "admin", inferred: false, wantOverride: true},
+		{user: "image-user", inferred: true, wantOverride: false},
+		{user: "", inferred: false, wantOverride: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.user, func(t *testing.T) {
+			dir := t.TempDir()
+			binary := filepath.Join(dir, "kops")
+			callsFile := filepath.Join(dir, "calls")
+			script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + callsFile + "'\necho '{}'\n"
+			if err := os.WriteFile(binary, []byte(script), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(binary, 0o700); err != nil {
+				t.Fatal(err)
+			}
+
+			d := &deployer{
+				CloudProvider:   "azure",
+				ClusterName:     "test",
+				ArtifactsDir:    dir,
+				KopsBinaryPath:  binary,
+				BuildOptions:    &builder.BuildOptions{},
+				SSHUser:         tc.user,
+				sshUserInferred: tc.inferred,
+			}
+			if err := d.DumpClusterLogs(); err != nil {
+				t.Fatalf("DumpClusterLogs() unexpected error: %v", err)
+			}
+
+			b, err := os.ReadFile(callsFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls := string(b)
+			if got := strings.Count(calls, "toolbox dump"); got != 1 {
+				t.Errorf("toolbox dump invocation count = %d, want 1\ncalls:\n%s", got, calls)
+			}
+			if got := strings.Contains(calls, "--ssh-user "); got != tc.wantOverride {
+				t.Errorf("passed --ssh-user = %t, want %t\ncalls:\n%s", got, tc.wantOverride, calls)
+			}
+			if tc.wantOverride && !strings.Contains(calls, "--ssh-user "+tc.user) {
+				t.Errorf("missing expected --ssh-user %s\ncalls:\n%s", tc.user, calls)
+			}
+		})
+	}
+}
+
 func TestMaybeGSURL(t *testing.T) {
 	cases := []struct {
 		name          string

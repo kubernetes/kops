@@ -20,133 +20,156 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path"
+	"iter"
+	"time"
 
 	v1 "k8s.io/api/core/v1"
-	k8sErrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/kubernetes"
-	"k8s.io/client-go/rest"
-	"k8s.io/klog/v2"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 )
 
 const (
 	podLogDumpConcurrency = 20
+	podLogStreamTimeout   = 3 * time.Minute
 )
 
-type podLogDumper struct {
-	k8sClient    *kubernetes.Clientset
-	artifactsDir string
+type logRequest struct {
+	namespace string
+	pod       string
+	container string
+	previous  bool
 }
 
-type podLogDumpResult struct {
-	err error
-}
-
-func NewPodLogDumper(k8sConfig *rest.Config, artifactsDir string) (*podLogDumper, error) {
-	k8sConfig.QPS = 50
-	k8sConfig.Burst = 100
-	clientSet, err := kubernetes.NewForConfig(k8sConfig)
-	if err != nil {
-		return nil, fmt.Errorf("creating clientset: %w", err)
-	}
-	return &podLogDumper{
-		k8sClient:    clientSet,
-		artifactsDir: artifactsDir,
-	}, nil
-}
-
-func (d *podLogDumper) DumpLogs(ctx context.Context) error {
-	klog.Info("Dumping k8s pod logs")
-
-	allPods, err := d.k8sClient.CoreV1().Pods(v1.NamespaceAll).List(ctx, metav1.ListOptions{})
+func (k *KubernetesDumper) dumpLogs(ctx context.Context) error {
+	pods, err := k.pods()
 	if err != nil {
 		return fmt.Errorf("listing pods: %w", err)
 	}
-
-	jobs := make(chan v1.Pod, len(allPods.Items))
-	results := make(chan podLogDumpResult, len(allPods.Items))
-
-	for i := 0; i < podLogDumpConcurrency; i++ {
-		go d.getPodLogs(ctx, jobs, results)
-	}
-
-	var dumpErr error
-
-	for _, pod := range allPods.Items {
-		jobs <- pod
-	}
-	close(jobs)
-
-	for i := 0; i < len(allPods.Items); i++ {
-		result := <-results
-		if result.err != nil {
-			dumpErr = errors.Join(dumpErr, result.err)
-		}
-	}
-	return dumpErr
+	return parallel(ctx, podLogDumpConcurrency, k.logRequests(pods), func(req logRequest) error {
+		return k.downloadLog(ctx, req)
+	})
 }
 
-func (d *podLogDumper) getPodLogs(ctx context.Context, pods chan v1.Pod, results chan podLogDumpResult) {
-	for pod := range pods {
-		var podErr error
-		for _, container := range append(pod.Spec.InitContainers, pod.Spec.Containers...) {
-			resPath := path.Join(d.artifactsDir, "cluster-info", pod.Namespace, pod.Name, container.Name)
-
-			err := os.MkdirAll(path.Dir(resPath), 0755)
-			if err != nil {
-				podErr = errors.Join(podErr, fmt.Errorf("creating directory %q: %w", resPath, err))
+func (k *KubernetesDumper) logRequests(pods *v1.PodList) iter.Seq[logRequest] {
+	return func(yield func(logRequest) bool) {
+		for i := range pods.Items {
+			p := &pods.Items[i]
+			if !safeComponent(p.Namespace) || !safeComponent(p.Name) {
+				k.artifacts.RecordError(fmt.Errorf("unsafe pod path %q/%q", p.Namespace, p.Name))
 				continue
 			}
+			k.artifacts.recordPod(p)
 
-			{
-				resp, err := d.k8sClient.CoreV1().Pods(pod.Namespace).GetLogs(pod.Name, &v1.PodLogOptions{Container: container.Name, Previous: true}).Do(ctx).Raw()
-				var statusErr *k8sErrors.StatusError
-				if errors.As(err, &statusErr) {
-					if statusErr.ErrStatus.Code != 400 {
-						podErr = errors.Join(podErr, fmt.Errorf("getting pod logs for the previous instance of %v/%v: %w", pod.Namespace, pod.Name, err))
-					}
-				} else {
-					err := writeContainerLogs(resPath+".previous.log", resp)
-					if err != nil {
-						podErr = errors.Join(podErr, err)
-					}
-				}
-			}
-
-			{
-				resp, err := d.k8sClient.CoreV1().Pods(pod.Namespace).GetLogs(pod.Name, &v1.PodLogOptions{Container: container.Name}).Do(ctx).Raw()
-				var statusErr *k8sErrors.StatusError
-				if errors.As(err, &statusErr) {
-					if statusErr.ErrStatus.Code != 400 {
-						podErr = errors.Join(podErr, fmt.Errorf("getting pod logs for the current instance of %v/%v: %w", pod.Namespace, pod.Name, err))
+			enqueue := func(containers []v1.Container, statuses []v1.ContainerStatus) bool {
+				for j := range containers {
+					name := containers[j].Name
+					if !safeComponent(name) {
+						k.artifacts.RecordError(fmt.Errorf("unsafe container name %q for %s/%s", name, p.Namespace, p.Name))
 						continue
 					}
-				} else {
-					err := writeContainerLogs(resPath+".log", resp)
-					if err != nil {
-						podErr = errors.Join(podErr, err)
+					req := logRequest{
+						namespace: p.Namespace,
+						pod:       p.Name,
+						container: name,
+					}
+					if !yield(req) {
+						return false
+					}
+					if mayHavePrevious(name, statuses) {
+						req.previous = true
+						if !yield(req) {
+							return false
+						}
 					}
 				}
+				return true
+			}
+
+			if !enqueue(p.Spec.InitContainers, p.Status.InitContainerStatuses) ||
+				!enqueue(p.Spec.Containers, p.Status.ContainerStatuses) {
+				return
 			}
 		}
-
-		results <- podLogDumpResult{err: podErr}
 	}
 }
 
-func writeContainerLogs(filePath string, contents []byte) error {
-	resFile, err := os.Create(filePath)
-	defer func(resFile *os.File) {
-		_ = resFile.Close()
-	}(resFile)
-	if err != nil {
-		return fmt.Errorf("creating file %q: %w", filePath, err)
+// mayHavePrevious reports whether a container might have a previous terminated
+// instance. When status is absent (for example due to stale API data), it
+// returns true so previous logs are still attempted.
+func mayHavePrevious(name string, statuses []v1.ContainerStatus) bool {
+	for i := range statuses {
+		s := &statuses[i]
+		if s.Name == name {
+			return s.RestartCount > 0 || s.LastTerminationState.Terminated != nil
+		}
 	}
-	_, err = resFile.Write(contents)
+	return true
+}
+
+func (a *Artifacts) recordPod(p *v1.Pod) {
+	unhealthy := p.Status.Phase != v1.PodRunning && p.Status.Phase != v1.PodSucceeded
+	for _, c := range p.Status.Conditions {
+		if c.Type == v1.PodReady && c.Status != v1.ConditionTrue && p.Status.Phase != v1.PodSucceeded {
+			unhealthy = true
+		}
+	}
+	reason := p.Status.Reason
+	var restarts int64
+	for _, statuses := range [][]v1.ContainerStatus{p.Status.InitContainerStatuses, p.Status.ContainerStatuses} {
+		for i := range statuses {
+			status := &statuses[i]
+			restarts += int64(status.RestartCount)
+			switch state := status.State; {
+			case state.Waiting != nil:
+				unhealthy = true
+				reason = state.Waiting.Reason
+			case state.Terminated != nil && state.Terminated.ExitCode != 0:
+				unhealthy = true
+				reason = state.Terminated.Reason
+			case state.Running != nil && !status.Ready:
+				unhealthy = true
+			}
+		}
+	}
+	if unhealthy || restarts > 0 {
+		a.addPod(podSummary{
+			Namespace:    p.Namespace,
+			Name:         p.Name,
+			Phase:        bounded(string(p.Status.Phase), 64),
+			Reason:       bounded(sanitizeText(reason), 160),
+			Restarts:     restarts,
+			LogDirectory: "cluster-info/" + p.Namespace + "/" + p.Name,
+		})
+	}
+}
+
+func (k *KubernetesDumper) downloadLog(ctx context.Context, req logRequest) error {
+	name := req.namespace + "/" + req.pod + "/" + req.container
+	if req.previous {
+		name += ".previous"
+	}
+	name += ".log"
+
+	streamCtx, cancel := context.WithTimeout(ctx, podLogStreamTimeout)
+	defer cancel()
+
+	stream, err := k.logClient.Pods(req.namespace).GetLogs(req.pod, &v1.PodLogOptions{
+		Container: req.container,
+		Previous:  req.previous,
+	}).Stream(streamCtx)
 	if err != nil {
-		return fmt.Errorf("writing file %q: %w", filePath, err)
+		// Kubernetes returns HTTP 400 for containers that have not started yet
+		// or have no previous terminated instance, and HTTP 404 when a pod is
+		// deleted between listing and log retrieval.
+		if apierrors.IsBadRequest(err) || apierrors.IsNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("opening pod log %s: %w", name, err)
+	}
+
+	_, writeErr := k.artifacts.writeLog("cluster-info/"+name, stream)
+	closeErr := stream.Close()
+	if err := errors.Join(writeErr, closeErr); err != nil {
+		return fmt.Errorf("streaming pod log %s: %w", name, err)
 	}
 	return nil
 }

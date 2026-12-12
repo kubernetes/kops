@@ -20,11 +20,13 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -34,12 +36,9 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/cli-runtime/pkg/genericclioptions"
-	"k8s.io/client-go/kubernetes"
-	"k8s.io/klog/v2"
 	"k8s.io/kops/pkg/apis/kops"
-	"k8s.io/kops/pkg/client/simple"
+	"k8s.io/kops/pkg/commands"
 	"k8s.io/kops/pkg/commands/commandutils"
 	"k8s.io/kops/pkg/dump"
 	"k8s.io/kops/pkg/resources"
@@ -65,22 +64,28 @@ var (
 	k8sResources = os.Getenv("KOPS_TOOLBOX_DUMP_K8S_RESOURCES")
 )
 
+// ToolboxDumpOptions configures the "kops toolbox dump" command.
 type ToolboxDumpOptions struct {
 	Output string
 
 	ClusterName string
 
-	Dir             string
-	PrivateKey      string
+	Dir        string
+	PrivateKey string
+	// SSHUser overrides per-instance SSH usernames when explicitly set.
+	// NewCmdToolboxDump clears the CLI default ("ubuntu") unless --ssh-user was
+	// explicitly provided, allowing image metadata to take precedence while
+	// preserving "ubuntu" as the final fallback.
 	SSHUser         string
 	MaxNodes        int
 	NodeDumpTimeout time.Duration
 	K8sResources    bool
 
-	// CloudResources controls whether we dump the cloud resources
+	// CloudResources controls whether cloud resources are collected and printed.
 	CloudResources bool
 }
 
+// InitDefaults initializes default values for ToolboxDumpOptions.
 func (o *ToolboxDumpOptions) InitDefaults() {
 	o.Output = OutputYaml
 	o.PrivateKey = "~/.ssh/id_rsa"
@@ -91,6 +96,7 @@ func (o *ToolboxDumpOptions) InitDefaults() {
 	o.CloudResources = true
 }
 
+// NewCmdToolboxDump constructs the "kops toolbox dump" cobra command.
 func NewCmdToolboxDump(f commandutils.Factory, out io.Writer) *cobra.Command {
 	options := &ToolboxDumpOptions{}
 	options.InitDefaults()
@@ -103,7 +109,11 @@ func NewCmdToolboxDump(f commandutils.Factory, out io.Writer) *cobra.Command {
 		Args:              rootCommand.clusterNameArgs(&options.ClusterName),
 		ValidArgsFunction: commandutils.CompleteClusterName(f, true, false),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return RunToolboxDump(cmd.Context(), f, out, options)
+			opts := *options
+			if !cmd.Flags().Changed("ssh-user") {
+				opts.SSHUser = ""
+			}
+			return RunToolboxDump(cmd.Context(), f, out, &opts)
 		},
 	}
 
@@ -125,219 +135,201 @@ func NewCmdToolboxDump(f commandutils.Factory, out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func RunToolboxDump(ctx context.Context, f commandutils.Factory, out io.Writer, options *ToolboxDumpOptions) error {
+// RunToolboxDump collects cloud, Kubernetes, and node diagnostics according to
+// options. Independent collectors continue running even when another subsystem
+// (such as SSH credentials, cloud APIs, or the Kubernetes API) fails.
+func RunToolboxDump(ctx context.Context, f commandutils.Factory, out io.Writer, options *ToolboxDumpOptions) (retErr error) {
+	var artifacts *dump.Artifacts
+	if options.Dir != "" {
+		a, err := dump.NewArtifacts(options.Dir)
+		if err != nil {
+			return err
+		}
+		artifacts = a
+		defer func() {
+			a.RecordError(retErr)
+			retErr = dump.SanitizedError(errors.Join(retErr, a.Close()))
+		}()
+	}
+
+	if options.Output != OutputYaml && options.Output != OutputJSON {
+		return fmt.Errorf("unsupported output format: %q", options.Output)
+	}
+
 	clientset, err := f.KopsClient()
 	if err != nil {
 		return err
 	}
-
 	cluster, err := clientset.GetCluster(ctx, options.ClusterName)
 	if err != nil {
 		return err
 	}
-
 	if cluster == nil {
 		return fmt.Errorf("cluster not found %q", options.ClusterName)
 	}
 
-	cloud, err := cloudup.BuildCloud(cluster)
-	if err != nil {
-		return err
-	}
-
-	var cloudResources *resources.Dump
-	if options.CloudResources {
-		resourceMap, err := resourceops.ListResources(cloud, cluster)
+	// Start Kubernetes discovery, resource, and pod-log collectors concurrently
+	// with cloud API discovery so kubeconfig collection never stalls on cloud
+	// credentials.
+	var apiWG, snapshotWG sync.WaitGroup
+	var nodes []corev1.Node
+	if artifacts != nil {
+		contextName := cluster.Name
+		getter := genericclioptions.NewConfigFlags(true)
+		getter.Context = &contextName
+		config, err := getter.ToRESTConfig()
 		if err != nil {
-			return err
-		}
-		d, err := resources.BuildDump(ctx, cloud, resourceMap)
-		if err != nil {
-			return err
-		}
-		cloudResources = d
-	}
-
-	if options.Dir != "" {
-		contextName := cluster.ObjectMeta.Name
-		clientGetter := genericclioptions.NewConfigFlags(true)
-		clientGetter.Context = &contextName
-
-		var nodes corev1.NodeList
-
-		// TODO: We should use the factory to get the kubeconfig
-		kubeConfig, err := clientGetter.ToRESTConfig()
-		if err != nil {
-			klog.Warningf("cannot load kubeconfig settings for %q: %v", contextName, err)
+			artifacts.RecordError(fmt.Errorf("loading kubeconfig for %q: %w", contextName, err))
+		} else if k8sDumper, err := dump.NewKubernetesDumper(ctx, config, options.Output, artifacts); err != nil {
+			artifacts.RecordError(err)
 		} else {
-			k8sClient, err := kubernetes.NewForConfig(kubeConfig)
-			if err != nil {
-				klog.Warningf("cannot build kube client for %q: %v", contextName, err)
-			} else {
-
-				nodeList, err := k8sClient.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
-				if err != nil {
-					klog.Warningf("error listing nodes in cluster: %v", err)
-				} else {
-					nodes = *nodeList
-				}
-			}
-		}
-
-		// Before the SSH key and the node log dump, both of which can fail or
-		// stall: this is the one file that explains a cluster where nothing
-		// launched, and it needs only cloud API access to write.
-		dumpCloudInstanceGroups(ctx, clientset, cloud, cluster, nodes.Items, options.Dir)
-
-		privateKeyPath := options.PrivateKey
-		if strings.HasPrefix(privateKeyPath, "~/") {
-			privateKeyPath = filepath.Join(os.Getenv("HOME"), privateKeyPath[2:])
-		}
-		key, err := os.ReadFile(privateKeyPath)
-		if err != nil {
-			return fmt.Errorf("reading private key %q: %v", privateKeyPath, err)
-		}
-
-		parsedKey, err := ssh.ParseRawPrivateKey(key)
-		if err != nil {
-			return fmt.Errorf("parsing private key %q: %v", privateKeyPath, err)
-		}
-
-		signer, err := ssh.NewSignerFromKey(parsedKey)
-		if err != nil {
-			return fmt.Errorf("creating signer for private key %q: %v", privateKeyPath, err)
-		}
-
-		sshConfig := &ssh.ClientConfig{
-			Config: ssh.Config{},
-			User:   options.SSHUser,
-			Auth: []ssh.AuthMethod{
-				ssh.PublicKeys(signer),
-			},
-			HostKeyCallback: ssh.InsecureIgnoreHostKey(), //nolint:gosec // toolbox dump connects to cluster nodes without managed host keys.
-		}
-
-		klog.Infof("will SSH using username %q", sshConfig.User)
-		klog.Infof("ssh auth methods %v", sshConfig.Auth)
-
-		keyRing := agent.NewKeyring()
-		defer func(keyRing agent.Agent) {
-			_ = keyRing.RemoveAll()
-		}(keyRing)
-		err = keyRing.Add(agent.AddedKey{
-			PrivateKey: parsedKey,
-		})
-		if err != nil {
-			return fmt.Errorf("adding key to SSH agent: %w", err)
-		}
-
-		// look for a bastion instance and use it if exists
-		// Prefer a bastion load balancer if exists
-		bastionAddress := ""
-		if cloudResources != nil {
-			for _, lb := range cloudResources.LoadBalancers {
-				if strings.Contains(lb.Name, "bastion") && lb.DNSName != "" {
-					bastionAddress = lb.DNSName
-				}
-			}
-			if bastionAddress == "" {
-				for _, instance := range cloudResources.Instances {
-					if strings.Contains(instance.Name, "bastion") {
-						bastionAddress = instance.PublicAddresses[0]
-					}
-				}
-			}
-			// If we don't have a bastion, use a control plane instance that has public IPs
-			if bastionAddress == "" {
-				for _, instance := range cloudResources.Instances {
-					if strings.Contains(instance.Name, "control-plane") && len(instance.PublicAddresses) > 0 {
-						bastionAddress = instance.PublicAddresses[0]
-					}
-				}
-			}
-		}
-
-		dumper := dump.NewLogDumper(bastionAddress, sshConfig, keyRing, options.Dir, options.NodeDumpTimeout)
-
-		dumper.SetDumpBGP(cluster.Spec.Networking.Calico != nil)
-
-		// Karpenter nodes never get the cluster SSH key pair (their EC2NodeClass has no key-name
-		// field). When Karpenter is enabled, grant short-lived access via EC2 Instance Connect
-		// before connecting, using the public key matching --private-key. A no-op without the agent.
-		karpenterEnabled := cluster.Spec.Karpenter.IsEnabled()
-		if awsCloud, ok := cloud.(awsup.AWSCloud); ok && karpenterEnabled {
-			publicKey := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
-			eicClient := ec2instanceconnect.NewFromConfig(awsCloud.Config())
-			sshUser := options.SSHUser
-			dumper.SetSSHAccessGranter(func(ctx context.Context, instanceID string) error {
-				_, err := eicClient.SendSSHPublicKey(ctx, &ec2instanceconnect.SendSSHPublicKeyInput{
-					InstanceId:     aws.String(instanceID),
-					InstanceOSUser: aws.String(sshUser),
-					SSHPublicKey:   aws.String(publicKey),
+			snapshotWG.Go(func() {
+				nodes = k8sDumper.Nodes()
+			})
+			if options.K8sResources {
+				apiWG.Go(func() {
+					k8sDumper.Dump(ctx)
 				})
-				return err
-			})
-		}
-
-		if awsCloud, ok := cloud.(awsup.AWSCloud); ok {
-			ec2Client := awsCloud.EC2()
-			dumper.SetConsoleOutputFetcher(func(ctx context.Context, instanceID string) ([]byte, error) {
-				return getEC2ConsoleOutput(ctx, ec2Client, instanceID)
-			})
-		}
-
-		if err := dumper.DumpAllNodes(ctx, nodes, options.MaxNodes, cloudResources); err != nil {
-			klog.Warningf("error dumping nodes: %v", err)
-		}
-
-		if kubeConfig != nil && options.K8sResources {
-			dumper, err := dump.NewResourceDumper(kubeConfig, options.Output, options.Dir)
-			if err != nil {
-				return fmt.Errorf("error creating resource dumper: %w", err)
-			}
-			if err := dumper.DumpResources(ctx); err != nil {
-				klog.Warningf("error dumping resources: %v", err)
-			}
-
-			logDumper, err := dump.NewPodLogDumper(kubeConfig, options.Dir)
-			if err != nil {
-				return fmt.Errorf("error creating pod log dumper: %w", err)
-			}
-			if err := logDumper.DumpLogs(ctx); err != nil {
-				klog.Warningf("error dumping pod logs: %v", err)
 			}
 		}
 	}
 
-	if cloudResources != nil {
-		switch options.Output {
-		case OutputYaml:
-			b, err := kops.ToRawYaml(cloudResources)
-			if err != nil {
-				return fmt.Errorf("error marshaling yaml: %v", err)
-			}
-			_, err = out.Write(b)
-			if err != nil {
-				return fmt.Errorf("error writing to stdout: %v", err)
-			}
-			return nil
+	cloud, cloudErr := cloudup.BuildCloud(cluster)
+	var inventory *resources.Dump
+	if cloudErr == nil && options.CloudResources {
+		inventory, cloudErr = cloudInventory(ctx, cloud, cluster)
+	}
 
-		case OutputJSON:
-			b, err := json.MarshalIndent(cloudResources, "", "  ")
-			if err != nil {
-				return fmt.Errorf("error marshaling json: %v", err)
-			}
-			_, err = out.Write(b)
-			if err != nil {
-				return fmt.Errorf("error writing to stdout: %v", err)
-			}
-			return nil
+	// Preserve machine-readable cloud-only stdout (used by kubetest2).
+	var outputErr error
+	if inventory != nil {
+		outputErr = writeCloudDump(out, options.Output, inventory)
+	}
+	if artifacts == nil {
+		return dump.SanitizedError(errors.Join(cloudErr, outputErr))
+	}
 
-		default:
-			return fmt.Errorf("unsupported output format: %q", options.Output)
+	snapshotWG.Wait()
+	nodeOpts, keyErr := options.nodeOptions(cloud, cluster)
+	if nodeOpts.KeyRing != nil {
+		defer func() {
+			_ = nodeOpts.KeyRing.RemoveAll()
+		}()
+	}
+
+	if cloud != nil && ctx.Err() == nil {
+		groups, err := commands.ReadAllInstanceGroups(ctx, clientset, cluster)
+		if err != nil {
+			artifacts.RecordError(fmt.Errorf("listing instance groups: %w", err))
+		} else {
+			report, err := artifacts.DumpCloudInstanceGroups(ctx, cloud, cluster, groups, nodes)
+			if err != nil {
+				artifacts.RecordError(fmt.Errorf("dumping cloud instance groups: %w", err))
+			}
+			if options.CloudResources {
+				nodeOpts.Groups = report
+			}
 		}
+	}
+
+	artifacts.DumpAllNodes(ctx, nodes, inventory, nodeOpts)
+	apiWG.Wait()
+	return errors.Join(keyErr, cloudErr, outputErr, ctx.Err())
+}
+
+func cloudInventory(ctx context.Context, cloud fi.Cloud, cluster *kops.Cluster) (*resources.Dump, error) {
+	// Bare-metal clusters have no cloud inventory API; node discovery uses the
+	// Kubernetes API snapshot instead.
+	if cloud.ProviderID() == kops.CloudProviderMetal {
+		return &resources.Dump{}, nil
+	}
+	trackers, listErr := resourceops.ListResources(cloud, cluster)
+	if listErr != nil && len(trackers) == 0 {
+		return nil, listErr
+	}
+	inventory, err := resources.BuildDump(ctx, cloud, trackers)
+	return inventory, errors.Join(listErr, err)
+}
+
+func writeCloudDump(out io.Writer, output string, inventory *resources.Dump) error {
+	var b []byte
+	var err error
+	if output == OutputYaml {
+		b, err = kops.ToRawYaml(inventory)
+	} else {
+		b, err = json.MarshalIndent(inventory, "", "  ")
+	}
+	if err != nil {
+		return fmt.Errorf("marshaling cloud resources: %w", err)
+	}
+	if _, err := out.Write(b); err != nil {
+		return fmt.Errorf("writing cloud resources: %w", err)
 	}
 	return nil
+}
+
+// nodeOptions configures node collection capabilities. Non-SSH hooks such as
+// serial console capture are attached before reading the private key so they
+// remain available even when SSH credentials are missing or invalid.
+func (o *ToolboxDumpOptions) nodeOptions(cloud fi.Cloud, cluster *kops.Cluster) (dump.NodeOptions, error) {
+	opts := dump.NodeOptions{
+		SSHUser:  o.SSHUser,
+		MaxNodes: o.MaxNodes,
+		Timeout:  o.NodeDumpTimeout,
+		DumpBGP:  cluster.Spec.Networking.Calico != nil,
+	}
+
+	awsCloud, isAWS := cloud.(awsup.AWSCloud)
+	if isAWS {
+		ec2Client := awsCloud.EC2()
+		opts.ConsoleOutput = func(ctx context.Context, id string) ([]byte, error) {
+			return getEC2ConsoleOutput(ctx, ec2Client, id)
+		}
+	}
+
+	keyPath := o.PrivateKey
+	if strings.HasPrefix(keyPath, "~/") {
+		keyPath = filepath.Join(os.Getenv("HOME"), keyPath[2:])
+	}
+	key, err := os.ReadFile(keyPath) //nolint:gosec // --private-key is explicitly supplied by the user.
+	if err != nil {
+		return opts, fmt.Errorf("reading private key: %w", err)
+	}
+	raw, err := ssh.ParseRawPrivateKey(key)
+	if err != nil {
+		return opts, fmt.Errorf("parsing private key %q: %w", keyPath, err)
+	}
+	signer, err := ssh.NewSignerFromKey(raw)
+	if err != nil {
+		return opts, fmt.Errorf("creating SSH signer: %w", err)
+	}
+
+	keyRing := agent.NewKeyring()
+	if err := keyRing.Add(agent.AddedKey{PrivateKey: raw}); err != nil {
+		return opts, fmt.Errorf("adding key to SSH agent: %w", err)
+	}
+
+	opts.KeyRing = keyRing
+	opts.SSHConfig = &ssh.ClientConfig{
+		Auth:            []ssh.AuthMethod{ssh.PublicKeys(signer)},
+		HostKeyCallback: ssh.InsecureIgnoreHostKey(), //nolint:gosec // Cluster nodes do not have managed host keys.
+	}
+
+	// Karpenter EC2NodeClasses omit key-name. Grant short-lived access via EC2
+	// Instance Connect for the exact username that will connect.
+	if isAWS && cluster.Spec.Karpenter.IsEnabled() {
+		publicKey := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
+		eic := ec2instanceconnect.NewFromConfig(awsCloud.Config())
+		opts.GrantSSHAccess = func(ctx context.Context, id, user string) error {
+			_, err := eic.SendSSHPublicKey(ctx, &ec2instanceconnect.SendSSHPublicKeyInput{
+				InstanceId:     aws.String(id),
+				InstanceOSUser: aws.String(user),
+				SSHPublicKey:   aws.String(publicKey),
+			})
+			return err
+		}
+	}
+	return opts, nil
 }
 
 // consoleOutputGetter is the subset of the EC2 API used by getEC2ConsoleOutput.
@@ -345,15 +337,15 @@ type consoleOutputGetter interface {
 	GetConsoleOutput(ctx context.Context, params *ec2.GetConsoleOutputInput, optFns ...func(*ec2.Options)) (*ec2.GetConsoleOutputOutput, error)
 }
 
-// getEC2ConsoleOutput returns an instance's decoded console output, or nil, nil if none is captured
-// yet. Latest is Nitro-only, so UnsupportedOperation falls back to the last snapshot.
+// getEC2ConsoleOutput returns an instance's decoded console output, or nil, nil
+// if none is captured yet. Latest is Nitro-only, so UnsupportedOperation falls
+// back to the last snapshot.
 func getEC2ConsoleOutput(ctx context.Context, ec2Client consoleOutputGetter, instanceID string) ([]byte, error) {
 	response, err := ec2Client.GetConsoleOutput(ctx, &ec2.GetConsoleOutputInput{
 		InstanceId: aws.String(instanceID),
 		Latest:     aws.Bool(true),
 	})
 	if awsup.AWSErrorCode(err) == "UnsupportedOperation" {
-		klog.V(2).Infof("latest console output of instance %s unsupported, using last snapshot: %v", instanceID, err)
 		response, err = ec2Client.GetConsoleOutput(ctx, &ec2.GetConsoleOutputInput{
 			InstanceId: aws.String(instanceID),
 		})
@@ -373,22 +365,4 @@ func getEC2ConsoleOutput(ctx context.Context, ec2Client consoleOutputGetter, ins
 		return nil, fmt.Errorf("decoding console output: %w", err)
 	}
 	return output, nil
-}
-
-// dumpCloudInstanceGroups records the cloud provider's view of the instance
-// groups. Failures are logged rather than returned: the dump is diagnostic, and
-// a missing section must not abort the rest of it.
-func dumpCloudInstanceGroups(ctx context.Context, clientset simple.Clientset, cloud fi.Cloud, cluster *kops.Cluster, nodes []corev1.Node, dir string) {
-	igList, err := clientset.InstanceGroupsFor(cluster).List(ctx, metav1.ListOptions{})
-	if err != nil {
-		klog.Warningf("error listing instance groups: %v", err)
-		return
-	}
-	instanceGroups := make([]*kops.InstanceGroup, 0, len(igList.Items))
-	for i := range igList.Items {
-		instanceGroups = append(instanceGroups, &igList.Items[i])
-	}
-	if err := dump.DumpCloudInstanceGroups(ctx, cloud, cluster, instanceGroups, nodes, dir); err != nil {
-		klog.Warningf("error dumping cloud instance groups: %v", err)
-	}
 }

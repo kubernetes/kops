@@ -18,14 +18,13 @@ package dump
 
 import (
 	"context"
-	"os"
-	"path/filepath"
-	"slices"
+	"errors"
+	"fmt"
+	"io"
 	"sort"
 	"time"
 
 	v1 "k8s.io/api/core/v1"
-	"k8s.io/klog/v2"
 	"k8s.io/kops/pkg/apis/kops"
 	"k8s.io/kops/pkg/cloudinstances"
 	"k8s.io/kops/upup/pkg/fi"
@@ -72,82 +71,139 @@ type CloudInstanceDump struct {
 }
 
 // DumpCloudInstanceGroups writes the cloud provider's view of every instance
-// group, including any provisioning errors the provider reports, to
-// CloudInstanceGroupsFileName under artifactsDir.
-//
-// When a group launches no instances the API server never comes up, so the
-// cluster itself holds no record of what went wrong. This file is the only
-// place a failed run can attribute that to a citable provider error rather than
-// to "no instances launched".
-func DumpCloudInstanceGroups(ctx context.Context, cloud fi.Cloud, cluster *kops.Cluster, instanceGroups []*kops.InstanceGroup, nodes []v1.Node, artifactsDir string) error {
-	warnUnmatched := false
-	cloudGroups, err := cloud.GetCloudGroups(cluster, instanceGroups, warnUnmatched, nodes)
-	if err != nil {
-		return err
+// group, including provisioning errors, to CloudInstanceGroupsFileName and
+// updates the artifact summary. It returns any collected group inventory even
+// if writing the file or querying optional capabilities fails.
+func (a *Artifacts) DumpCloudInstanceGroups(
+	ctx context.Context,
+	cloud fi.Cloud,
+	cluster *kops.Cluster,
+	instanceGroups []*kops.InstanceGroup,
+	nodes []v1.Node,
+) ([]CloudInstanceGroupDump, error) {
+	cloudGroups, groupErr := cloud.GetCloudGroups(cluster, instanceGroups, false, nodes)
+	if groupErr != nil && len(cloudGroups) == 0 {
+		return nil, groupErr
 	}
 
 	failureReporter, _ := cloud.(cloudinstances.GroupFailureReporter)
 	statusReporter, _ := cloud.(cloudinstances.GroupInstanceStatusReporter)
 
 	dumps := make([]CloudInstanceGroupDump, 0, len(cloudGroups))
-	for _, cloudGroup := range cloudGroups {
-		d := CloudInstanceGroupDump{
-			Name:       cloudGroup.HumanName,
-			MinSize:    cloudGroup.MinSize,
-			TargetSize: cloudGroup.TargetSize,
-			MaxSize:    cloudGroup.MaxSize,
+	for name, group := range cloudGroups {
+		if group == nil {
+			a.RecordError(fmt.Errorf("missing cloud group %q", name))
+			continue
 		}
-		if cloudGroup.InstanceGroup != nil {
-			d.InstanceGroup = cloudGroup.InstanceGroup.Name
+		d := CloudInstanceGroupDump{
+			Name:       group.HumanName,
+			MinSize:    group.MinSize,
+			TargetSize: group.TargetSize,
+			MaxSize:    group.MaxSize,
+			Instances:  make([]CloudInstanceDump, 0, len(group.Ready)+len(group.NeedUpdate)),
+		}
+		if d.Name == "" {
+			d.Name = name
+		}
+		if group.InstanceGroup != nil {
+			d.InstanceGroup = group.InstanceGroup.Name
 		}
 
-		for _, member := range slices.Concat(cloudGroup.Ready, cloudGroup.NeedUpdate) {
-			i := CloudInstanceDump{
-				ID:                member.ID,
-				MachineType:       member.MachineType,
-				Status:            member.Status,
-				State:             string(member.State),
-				Roles:             member.Roles,
-				PrivateIP:         member.PrivateIP,
-				ExternalIP:        member.ExternalIP,
-				CreationTimestamp: member.CreationTimestamp,
+		for _, members := range [][]*cloudinstances.CloudInstance{group.Ready, group.NeedUpdate} {
+			for _, m := range members {
+				if m == nil {
+					continue
+				}
+				inst := CloudInstanceDump{
+					ID:                m.ID,
+					MachineType:       m.MachineType,
+					Status:            m.Status,
+					State:             string(m.State),
+					Roles:             m.Roles,
+					PrivateIP:         m.PrivateIP,
+					ExternalIP:        m.ExternalIP,
+					CreationTimestamp: m.CreationTimestamp,
+				}
+				if m.Node != nil {
+					inst.Node = m.Node.Name
+				}
+				d.Instances = append(d.Instances, inst)
 			}
-			if member.Node != nil {
-				i.Node = member.Node.Name
-			}
-			d.Instances = append(d.Instances, i)
 		}
 		sort.Slice(d.Instances, func(i, j int) bool {
 			return d.Instances[i].ID < d.Instances[j].ID
 		})
 
-		if statusReporter != nil {
-			statuses, err := statusReporter.GetGroupInstanceStatuses(ctx, cloudGroup)
+		if statusReporter != nil && ctx.Err() == nil {
+			statuses, err := statusReporter.GetGroupInstanceStatuses(ctx, group)
 			if err != nil {
-				klog.Warningf("error getting managed instances for group %q: %v", cloudGroup.HumanName, err)
-			} else {
-				d.ManagedInstances = statuses
+				a.RecordError(fmt.Errorf("managed instances for group %q: %w", d.Name, err))
 			}
+			d.ManagedInstances = statuses
+		}
+		if failureReporter != nil && ctx.Err() == nil {
+			failures, err := failureReporter.GetGroupFailures(ctx, group)
+			if err != nil {
+				a.RecordError(fmt.Errorf("provisioning failures for group %q: %w", d.Name, err))
+			}
+			d.Failures = failures
 		}
 
-		if failureReporter != nil {
-			failures, err := failureReporter.GetGroupFailures(ctx, cloudGroup)
-			if err != nil {
-				klog.Warningf("error getting cloud provider errors for group %q: %v", cloudGroup.HumanName, err)
-			} else {
-				d.Failures = failures
-			}
-		}
-
+		a.addGroup(&d, len(group.NeedUpdate))
 		dumps = append(dumps, d)
 	}
+
 	sort.Slice(dumps, func(i, j int) bool {
 		return dumps[i].Name < dumps[j].Name
 	})
 
-	b, err := yaml.Marshal(dumps)
-	if err != nil {
+	writeErr := a.writeFile(CloudInstanceGroupsFileName, func(w io.Writer) error {
+		b, err := yaml.Marshal(dumps)
+		if err != nil {
+			return err
+		}
+		_, err = w.Write(b)
 		return err
+	})
+	return dumps, errors.Join(groupErr, writeErr)
+}
+
+func (a *Artifacts) addGroup(d *CloudInstanceGroupDump, needsUpdate int) {
+	g := groupSummary{
+		Name:        bounded(sanitizeText(d.Name), 255),
+		Target:      d.TargetSize,
+		Instances:   len(d.Instances),
+		NeedsUpdate: needsUpdate,
 	}
-	return os.WriteFile(filepath.Join(artifactsDir, CloudInstanceGroupsFileName), b, 0o600)
+	for i := range d.Instances {
+		if d.Instances[i].Node != "" {
+			g.Registered++
+		}
+	}
+
+	truncated := false
+	addFailures := func(failures []cloudinstances.GroupFailure) {
+		for i := range failures {
+			f := &failures[i]
+			f.Message = sanitizeText(f.Message)
+			f.Code = sanitizeText(f.Code)
+			msg := f.Code + ": " + f.Message
+			if f.Count > 1 {
+				msg = fmt.Sprintf("%s (%d occurrences)", msg, f.Count)
+			}
+			if insertDetail(&g.Failures, bounded(msg, maxSummaryMessage), maxGroupFailures, stringKey) {
+				truncated = true
+			}
+		}
+	}
+	addFailures(d.Failures)
+	for i := range d.ManagedInstances {
+		addFailures(d.ManagedInstances[i].Failures)
+	}
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if insertDetail(&a.summary.CloudGroups, g, maxSummaryDetails, func(g groupSummary) string { return g.Name }) || truncated {
+		a.summary.Truncated = true
+	}
 }
