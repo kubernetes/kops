@@ -203,6 +203,20 @@ spec:
 - Run `kops update cluster --yes` followed by `kops rolling-update cluster --yes` to update the instance group.
 - You can verify this succeeded on the [Google Cloud Platform developer console](https://console.cloud.google.com/) by navigating to Compute Engine, clicking on your particular node instance (by default it will be named something like `nodes-<zone>`) to pull up instance details, then under Management > Availability Policy there should be a setting that says `VM Provisioning Model: Spot`.
 
+### Enable nested virtualization
+
+You can enable [nested virtualization](https://docs.cloud.google.com/compute/docs/instances/nested-virtualization/overview) on supported GCE instance groups by setting `nestedVirtualization: true` in the instance group `spec`:
+
+```yaml
+spec:
+  machineType: n2-standard-4
+  nestedVirtualization: true
+```
+
+See the [restrictions](https://docs.cloud.google.com/compute/docs/instances/nested-virtualization/overview#restrictions) for the machine types that support nested virtualization. An [organization policy](https://docs.cloud.google.com/compute/docs/instances/nested-virtualization/managing-constraint) can also disable it for a project.
+
+Run `kops update cluster --yes` followed by `kops rolling-update cluster --yes` to update the instance group.
+
 ### Use regional or multi-zonal cluster for high availability
 By default, kOps will create a k8s cluster instance in a single [zone](https://cloud.google.com/compute/docs/regions-zones). In the event of an issue affecting
 that particular datacenter (or even the particular server rack your VM instance is running on), this can cause availability issues for your cluster. The recommended solution is to use a **multi-zonal** cluster. 

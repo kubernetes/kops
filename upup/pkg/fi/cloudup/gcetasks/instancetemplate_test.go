@@ -183,3 +183,107 @@ func TestInstanceTemplateSubnetRegion(t *testing.T) {
 		}
 	})
 }
+
+func TestInstanceTemplateNestedVirtualization(t *testing.T) {
+	newTemplate := func(nestedVirt *bool) *InstanceTemplate {
+		return &InstanceTemplate{
+			Name:                       new("nodes"),
+			NamePrefix:                 new("nodes"),
+			Lifecycle:                  fi.LifecycleSync,
+			Network:                    &Network{Name: new("default")},
+			MachineType:                new("n2-standard-4"),
+			BootDiskImage:              new("ubuntu-os-cloud/ubuntu-2404-noble-amd64-v20240423"),
+			BootDiskSizeGB:             new(int64(64)),
+			BootDiskType:               new("pd-standard"),
+			CanIPForward:               new(true),
+			HasExternalIP:              new(true),
+			EnableNestedVirtualization: nestedVirt,
+			Tags:                       []string{"k8s-node"},
+			Scopes:                     []string{"compute-rw"},
+			ServiceAccounts:            []*ServiceAccount{{Email: new("default"), Shared: new(true)}},
+		}
+	}
+
+	t.Run("enabled", func(t *testing.T) {
+		tmpl := newTemplate(new(true))
+		gceTmpl, err := tmpl.mapToGCE("test-project", "us-central1")
+		if err != nil {
+			t.Fatalf("mapToGCE error: %v", err)
+		}
+		if gceTmpl.Properties.AdvancedMachineFeatures == nil || !gceTmpl.Properties.AdvancedMachineFeatures.EnableNestedVirtualization {
+			t.Fatalf("expected EnableNestedVirtualization=true, got %+v", gceTmpl.Properties.AdvancedMachineFeatures)
+		}
+
+		for _, nv := range []*bool{nil, new(false)} {
+			disabledTmpl, err := newTemplate(nv).mapToGCE("test-project", "us-central1")
+			if err != nil {
+				t.Fatalf("mapToGCE error: %v", err)
+			}
+			if disabledTmpl.Properties.AdvancedMachineFeatures != nil {
+				t.Fatalf("expected nil AdvancedMachineFeatures for nestedVirt=%v, got %+v", nv, disabledTmpl.Properties.AdvancedMachineFeatures)
+			}
+			if matches(gceTmpl, disabledTmpl) {
+				t.Errorf("expected enabled and disabled templates not to match")
+			}
+		}
+	})
+
+	t.Run("render_gce_and_find", func(t *testing.T) {
+		cloud := gcemock.InstallMockGCECloud("us-central1", "test-project-nv")
+		target := gce.NewGCEAPITarget(cloud)
+		tmpl := newTemplate(new(true))
+		if err := tmpl.RenderGCE(target, nil, tmpl, tmpl); err != nil {
+			t.Fatalf("RenderGCE error: %v", err)
+		}
+
+		ctx := &fi.CloudupContext{T: fi.CloudupSubContext{Cloud: cloud}}
+		found, err := newTemplate(new(true)).Find(ctx)
+		if err != nil {
+			t.Fatalf("Find error: %v", err)
+		}
+		if found == nil || !fi.ValueOf(found.EnableNestedVirtualization) {
+			t.Fatalf("expected Find to return template with EnableNestedVirtualization=true, got %+v", found)
+		}
+
+		notFound, err := newTemplate(nil).Find(ctx)
+		if err != nil {
+			t.Fatalf("Find error: %v", err)
+		}
+		if notFound != nil {
+			t.Errorf("expected Find with disabled nested virtualization not to match enabled template")
+		}
+	})
+
+	t.Run("terraform_rendering", func(t *testing.T) {
+		cloud := gcemock.InstallMockGCECloud("us-central1", "test-project-tf")
+		renderHCL := func(nv *bool) string {
+			t.Helper()
+			outDir := t.TempDir()
+			target := terraform.NewTerraformTarget(cloud, "test-project-tf", outDir, nil)
+			tmpl := newTemplate(nv)
+			if err := tmpl.RenderTerraform(target, nil, tmpl, tmpl); err != nil {
+				t.Fatalf("RenderTerraform error: %v", err)
+			}
+			if err := target.Finish(map[string]fi.CloudupTask{}); err != nil {
+				t.Fatalf("Finish error: %v", err)
+			}
+			data, err := os.ReadFile(filepath.Join(outDir, "kubernetes.tf"))
+			if err != nil {
+				t.Fatalf("ReadFile error: %v", err)
+			}
+			return string(data)
+		}
+
+		enabledHCL := renderHCL(new(true))
+		if !strings.Contains(enabledHCL, "advanced_machine_features") || !strings.Contains(enabledHCL, "enable_nested_virtualization = true") {
+			t.Errorf("expected advanced_machine_features with enable_nested_virtualization = true, got:\n%s", enabledHCL)
+		}
+
+		for _, nv := range []*bool{nil, new(false)} {
+			disabledHCL := renderHCL(nv)
+			if strings.Contains(disabledHCL, "advanced_machine_features") {
+				t.Errorf("expected no advanced_machine_features when nestedVirt=%v, got:\n%s", nv, disabledHCL)
+			}
+		}
+	})
+}

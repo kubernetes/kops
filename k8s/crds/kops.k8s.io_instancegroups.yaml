@@ -1092,6 +1092,10 @@ spec:
                     format: int64
                     type: integer
                 type: object
+              nestedVirtualization:
+                description: NestedVirtualization enables nested virtualization on
+                  instances in this instance group (GCE only).
+                type: boolean
               nodeLabels:
                 additionalProperties:
                   type: string
