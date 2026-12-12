@@ -19,6 +19,7 @@ package gcetasks
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"google.golang.org/api/cloudresourcemanager/v1"
 	"k8s.io/klog/v2"
@@ -159,20 +160,11 @@ func patchCRMPolicy(policy *cloudresourcemanager.Policy, wantMember string, want
 		if binding.Role != wantRole {
 			continue
 		}
-		exists := false
-		for _, member := range binding.Members {
-			if member == wantMember {
-				exists = true
-			}
-		}
-		if exists {
+		if slices.Contains(binding.Members, wantMember) {
 			return false
 		}
-
-		if !exists {
-			binding.Members = append(binding.Members, wantMember)
-			return true
-		}
+		binding.Members = append(binding.Members, wantMember)
+		return true
 	}
 
 	policy.Bindings = append(policy.Bindings, &cloudresourcemanager.Binding{

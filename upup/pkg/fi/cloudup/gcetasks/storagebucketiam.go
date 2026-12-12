@@ -19,6 +19,7 @@ package gcetasks
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"cloud.google.com/go/iam"
 	"cloud.google.com/go/iam/apiv1/iampb"
@@ -158,20 +159,11 @@ func patchPolicy(policy *iam.Policy3, wantMember string, wantRole string) bool {
 		if binding.Role != wantRole {
 			continue
 		}
-		exists := false
-		for _, member := range binding.Members {
-			if member == wantMember {
-				exists = true
-			}
-		}
-		if exists {
+		if slices.Contains(binding.Members, wantMember) {
 			return false
 		}
-
-		if !exists {
-			binding.Members = append(binding.Members, wantMember)
-			return true
-		}
+		binding.Members = append(binding.Members, wantMember)
+		return true
 	}
 
 	policy.Bindings = append(policy.Bindings, &iampb.Binding{

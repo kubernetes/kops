@@ -125,7 +125,7 @@ func (e *InstanceTemplate) Find(c *fi.CloudupContext) (*InstanceTemplate, error)
 
 		actual.Tags = append(actual.Tags, p.Tags.Items...)
 		actual.Labels = p.Labels
-		actual.MachineType = new(lastComponent(p.MachineType))
+		actual.MachineType = new(gce.LastComponent(p.MachineType))
 		actual.CanIPForward = &p.CanIpForward
 
 		bootDiskImage, err := ShortenImageURL(cloud.Project(), p.Disks[0].InitializeParams.SourceImage)
@@ -148,7 +148,7 @@ func (e *InstanceTemplate) Find(c *fi.CloudupContext) (*InstanceTemplate, error)
 		}
 		if len(p.NetworkInterfaces) != 0 {
 			ni := p.NetworkInterfaces[0]
-			actual.Network = &Network{Name: new(lastComponent(ni.Network))}
+			actual.Network = &Network{Name: new(gce.LastComponent(ni.Network))}
 			if ni.StackType != "" {
 				actual.StackType = &ni.StackType
 			}
@@ -161,7 +161,7 @@ func (e *InstanceTemplate) Find(c *fi.CloudupContext) (*InstanceTemplate, error)
 			}
 
 			if ni.Subnetwork != "" {
-				subnet := &Subnet{Name: new(lastComponent(ni.Subnetwork))}
+				subnet := &Subnet{Name: new(gce.LastComponent(ni.Subnetwork))}
 				if u, err := gce.ParseGoogleCloudURL(ni.Subnetwork); err == nil && u.Region != "" {
 					subnet.Region = new(u.Region)
 				}
@@ -190,29 +190,6 @@ func (e *InstanceTemplate) Find(c *fi.CloudupContext) (*InstanceTemplate, error)
 				Email: &serviceAccount.Email,
 			})
 		}
-
-		// When we deal with additional disks (local disks), we'll need to map them like this...
-		//for i, disk := range p.Disks {
-		//	if i == 0 {
-		//		source := disk.Source
-		//
-		//		// TODO: Parse source URL instead of assuming same project/zone?
-		//		name := lastComponent(source)
-		//		d, err := cloud.Compute.Disks.Get(cloud.Project, *e.Zone, name).Do()
-		//		if err != nil {
-		//			if gce.IsNotFound(err) {
-		//				return nil, fmt.Errorf("disk not found %q: %v", source, err)
-		//			}
-		//			return nil, fmt.Errorf("error querying for disk %q: %v", source, err)
-		//		} else {
-		//			imageURL, err := gce.ParseGoogleCloudURL(d.SourceImage)
-		//			if err != nil {
-		//				return nil, fmt.Errorf("unable to parse image URL: %q", d.SourceImage)
-		//			}
-		//			actual.Image = new(imageURL.Project + "/" + imageURL.Name)
-		//		}
-		//	}
-		//}
 
 		if p.Metadata != nil {
 			actual.Metadata = make(map[string]fi.Resource)
@@ -302,12 +279,12 @@ func buildScheduling(machineTypeInfo *MachineTypeInfo, preemptible *bool, gcpPro
 // guessMachineTypeInfo returns information about the machine type, such as whether it supports live migration.
 // We use this to determine the correct scheduling options for non-preemptible VMs.
 // If the machine type is not found, we return placeholder information, as we want to be tolerant of missing machine types, and just default to the safest scheduling options.
-func guessMachineTypeInfo(machineType string) (*MachineTypeInfo, error) {
+func guessMachineTypeInfo(machineType string) *MachineTypeInfo {
 	machineTypeInfo := &MachineTypeInfo{
 		SupportsMigration: true,
 	}
 	if machineType == "" {
-		return machineTypeInfo, nil
+		return machineTypeInfo
 	}
 
 	family := strings.Split(machineType, "-")[0]
@@ -327,15 +304,11 @@ func guessMachineTypeInfo(machineType string) (*MachineTypeInfo, error) {
 		machineTypeInfo.SupportsMigration = false
 	}
 
-	return machineTypeInfo, nil
+	return machineTypeInfo
 }
 
 func (e *InstanceTemplate) mapToGCE(project string, region string) (*compute.InstanceTemplate, error) {
-	machineTypeInfo, err := guessMachineTypeInfo(fi.ValueOf(e.MachineType))
-	if err != nil {
-		return nil, fmt.Errorf("getting machine type info: %w", err)
-	}
-
+	machineTypeInfo := guessMachineTypeInfo(fi.ValueOf(e.MachineType))
 	scheduling := buildScheduling(machineTypeInfo, e.Preemptible, e.GCPProvisioningModel, e.GuestAccelerators)
 
 	var disks []*compute.AttachedDisk
@@ -711,7 +684,7 @@ func (_ *InstanceTemplate) RenderTerraform(t *terraform.TerraformTarget, a, e, c
 	}
 
 	tf.CanIPForward = i.Properties.CanIpForward
-	tf.MachineType = lastComponent(i.Properties.MachineType)
+	tf.MachineType = gce.LastComponent(i.Properties.MachineType)
 	tf.Labels = i.Properties.Labels
 	tf.Tags = i.Properties.Tags.Items
 

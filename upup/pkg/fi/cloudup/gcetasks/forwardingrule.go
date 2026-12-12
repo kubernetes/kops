@@ -99,7 +99,7 @@ func (e *ForwardingRule) Find(c *fi.CloudupContext) (*ForwardingRule, error) {
 
 	if r.Target != "" {
 		actual.TargetPool = &TargetPool{
-			Name: new(lastComponent(r.Target)),
+			Name: new(gce.LastComponent(r.Target)),
 		}
 	}
 	if r.IPAddress != "" {
@@ -111,7 +111,7 @@ func (e *ForwardingRule) Find(c *fi.CloudupContext) (*ForwardingRule, error) {
 	}
 	if r.BackendService != "" {
 		actual.BackendService = &BackendService{
-			Name: new(lastComponent(r.BackendService)),
+			Name: new(gce.LastComponent(r.BackendService)),
 		}
 	}
 	if r.LoadBalancingScheme != "" {
@@ -120,12 +120,12 @@ func (e *ForwardingRule) Find(c *fi.CloudupContext) (*ForwardingRule, error) {
 	actual.AllowGlobalAccess = new(r.AllowGlobalAccess)
 	if r.Network != "" {
 		actual.Network = &Network{
-			Name: new(lastComponent(r.Network)),
+			Name: new(gce.LastComponent(r.Network)),
 		}
 	}
 	if r.Subnetwork != "" {
 		actual.Subnetwork = &Subnet{
-			Name: new(lastComponent(r.Subnetwork)),
+			Name: new(gce.LastComponent(r.Subnetwork)),
 		}
 	}
 

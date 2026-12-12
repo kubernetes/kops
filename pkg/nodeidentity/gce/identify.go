@@ -129,8 +129,6 @@ func (i *nodeIdentifier) IdentifyNode(ctx context.Context, node *corev1.Node) (*
 	var capiMachine *clusterapi.Machine
 
 	if i.capiManager != nil && capgRole != "" {
-		providerID := "gce://" + project + "/" + zone + "/" + instanceName
-
 		capiCluster := types.NamespacedName{
 			Namespace: metav1.NamespaceSystem,
 			Name:      gce.SafeClusterName(i.clusterName),

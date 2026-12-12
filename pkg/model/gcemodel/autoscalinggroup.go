@@ -273,35 +273,31 @@ func buildAutoscalerEnvVars(ig *kops.InstanceGroup) string {
 }
 
 func (b *AutoscalingGroupModelBuilder) splitToZones(ig *kops.InstanceGroup) (map[string]int, error) {
-	// Indented to keep diff manageable
-	// TODO: Remove spurious indent
-	{
-		// AutoscalingGroup
-		zones, err := b.FindZonesForInstanceGroup(ig)
-		if err != nil {
-			return nil, err
-		}
-
-		if len(zones) == 0 {
-			return nil, fmt.Errorf("no zones found for instance group %q", ig.ObjectMeta.Name)
-		}
-
-		// TODO: Duplicated from aws - move to defaults?
-		minSize := 1
-		if ig.Spec.MinSize != nil {
-			minSize = int(fi.ValueOf(ig.Spec.MinSize))
-		} else if ig.Spec.Role.HasNode() {
-			minSize = 2
-		}
-
-		// We have to assign instances to the various zones
-		// TODO: Switch to regional managed instance group
-		// But we can't yet use RegionInstanceGroups:
-		// 1) no support in terraform
-		// 2) we can't steer to specific zones AFAICT, only to all zones in the region
-
-		return SplitCountAcrossZones(minSize, zones), nil
+	// AutoscalingGroup
+	zones, err := b.FindZonesForInstanceGroup(ig)
+	if err != nil {
+		return nil, err
 	}
+
+	if len(zones) == 0 {
+		return nil, fmt.Errorf("no zones found for instance group %q", ig.ObjectMeta.Name)
+	}
+
+	// TODO: Duplicated from aws - move to defaults?
+	minSize := 1
+	if ig.Spec.MinSize != nil {
+		minSize = int(fi.ValueOf(ig.Spec.MinSize))
+	} else if ig.Spec.Role.HasNode() {
+		minSize = 2
+	}
+
+	// We have to assign instances to the various zones
+	// TODO: Switch to regional managed instance group
+	// But we can't yet use RegionInstanceGroups:
+	// 1) no support in terraform
+	// 2) we can't steer to specific zones AFAICT, only to all zones in the region
+
+	return SplitCountAcrossZones(minSize, zones), nil
 }
 
 // SplitCountAcrossZones distributes count across zones as evenly as possible,
@@ -382,13 +378,11 @@ func (b *AutoscalingGroupModelBuilder) Build(c *fi.CloudupModelBuilderContext) e
 			if b.ServesWellKnownService(ig, kops.WellKnownServiceKubeAPIServerExternal) {
 				if b.UseLoadBalancerForAPI() {
 					lbSpec := b.Cluster.Spec.API.LoadBalancer
-					if lbSpec != nil {
-						switch lbSpec.Type {
-						case kops.LoadBalancerTypePublic:
-							t.TargetPools = append(t.TargetPools, b.LinkToTargetPool("api"))
-						case kops.LoadBalancerTypeInternal:
-							klog.Warningf("Not hooking the instance group manager up to anything.")
-						}
+					switch lbSpec.Type {
+					case kops.LoadBalancerTypePublic:
+						t.TargetPools = append(t.TargetPools, b.LinkToTargetPool("api"))
+					case kops.LoadBalancerTypeInternal:
+						klog.Warningf("Not hooking the instance group manager up to anything.")
 					}
 				}
 			}
