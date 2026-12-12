@@ -112,9 +112,34 @@ func (m *MockELBV2) DeleteListener(ctx context.Context, request *elbv2.DeleteLis
 	return nil, nil
 }
 
-func (m *MockELBV2) ModifyListener(request *elbv2.ModifyListenerInput) (*elbv2.ModifyListenerOutput, error) {
+func (m *MockELBV2) ModifyListener(ctx context.Context, request *elbv2.ModifyListenerInput, optFns ...func(*elbv2.Options)) (*elbv2.ModifyListenerOutput, error) {
 	m.mutex.Lock()
 	defer m.mutex.Unlock()
-	klog.Fatalf("elbv2.ModifyListener() not implemented")
-	return nil, nil
+
+	klog.Infof("ModifyListener v2 %v", request)
+
+	lARN := aws.ToString(request.ListenerArn)
+	l, ok := m.Listeners[lARN]
+	if !ok {
+		return nil, fmt.Errorf("Listener not found %v", lARN)
+	}
+
+	// Only the properties that are set in the request are replaced.
+	if request.DefaultActions != nil {
+		l.description.DefaultActions = request.DefaultActions
+	}
+	if request.Port != nil {
+		l.description.Port = request.Port
+	}
+	if request.Certificates != nil {
+		l.description.Certificates = request.Certificates
+	}
+	if request.Protocol != "" {
+		l.description.Protocol = request.Protocol
+	}
+	if request.SslPolicy != nil {
+		l.description.SslPolicy = request.SslPolicy
+	}
+
+	return &elbv2.ModifyListenerOutput{Listeners: []elbv2types.Listener{l.description}}, nil
 }

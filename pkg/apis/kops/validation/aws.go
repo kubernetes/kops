@@ -368,6 +368,11 @@ func awsValidateSSLPolicy(fieldPath *field.Path, spec *kops.LoadBalancerAccessSp
 	allErrs := field.ErrorList{}
 
 	if spec.SSLPolicy != nil {
+		// AWS gives a listener that is created without a security policy its own default policy,
+		// so an empty policy never matches the listener and every update replaces the listener.
+		if *spec.SSLPolicy == "" {
+			allErrs = append(allErrs, field.Required(fieldPath, "sslPolicy can't be empty, remove the field to use the default security policy"))
+		}
 		if spec.Class != kops.LoadBalancerClassNetwork {
 			allErrs = append(allErrs, field.Forbidden(fieldPath, "sslPolicy should be specified with Network Load Balancer"))
 		}
