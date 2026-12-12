@@ -161,7 +161,11 @@ func (e *InstanceTemplate) Find(c *fi.CloudupContext) (*InstanceTemplate, error)
 			}
 
 			if ni.Subnetwork != "" {
-				actual.Subnet = &Subnet{Name: new(lastComponent(ni.Subnetwork))}
+				subnet := &Subnet{Name: new(lastComponent(ni.Subnetwork))}
+				if u, err := gce.ParseGoogleCloudURL(ni.Subnetwork); err == nil && u.Region != "" {
+					subnet.Region = new(u.Region)
+				}
+				actual.Subnet = subnet
 			}
 
 			acs := ni.AccessConfigs
@@ -390,7 +394,11 @@ func (e *InstanceTemplate) mapToGCE(project string, region string) (*compute.Ins
 	}
 
 	if e.Subnet != nil {
-		ni.Subnetwork = e.Subnet.URL(networkProject, region)
+		subnetRegion := region
+		if fi.ValueOf(e.Subnet.Region) != "" {
+			subnetRegion = fi.ValueOf(e.Subnet.Region)
+		}
+		ni.Subnetwork = e.Subnet.URL(networkProject, subnetRegion)
 	}
 	if e.AliasIPRanges != nil {
 		for k, v := range e.AliasIPRanges {
@@ -558,6 +566,7 @@ func (_ *InstanceTemplate) RenderGCE(t *gce.GCEAPITarget, a, e, changes *Instanc
 type terraformInstanceTemplate struct {
 	Lifecycle         *terraform.Lifecycle                     `cty:"lifecycle"`
 	NamePrefix        string                                   `cty:"name_prefix"`
+	Region            *string                                  `cty:"region"`
 	CanIPForward      bool                                     `cty:"can_ip_forward"`
 	MachineType       string                                   `cty:"machine_type"`
 	ServiceAccounts   []*terraformTemplateServiceAccount       `cty:"service_account"`
@@ -694,6 +703,11 @@ func (_ *InstanceTemplate) RenderTerraform(t *terraform.TerraformTarget, a, e, c
 	tf := &terraformInstanceTemplate{
 		Lifecycle:  &terraform.Lifecycle{CreateBeforeDestroy: new(true)},
 		NamePrefix: fi.ValueOf(e.NamePrefix) + "-",
+	}
+	if e.Subnet != nil {
+		if subnetRegion := fi.ValueOf(e.Subnet.Region); subnetRegion != "" && subnetRegion != t.Cloud.Region() {
+			tf.Region = new(subnetRegion)
+		}
 	}
 
 	tf.CanIPForward = i.Properties.CanIpForward
