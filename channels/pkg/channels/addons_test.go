@@ -459,7 +459,7 @@ func Test_NeedsRollingUpdate(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{
 					Name: "cp",
 					Labels: map[string]string{
-						"node-role.kubernetes.io/master": "",
+						"node-role.kubernetes.io/control-plane": "",
 					},
 				},
 			},

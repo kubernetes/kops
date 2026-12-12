@@ -251,7 +251,7 @@ func (a *Addon) patchNeedsUpdateLabel(ctx context.Context, k8sClient kubernetes.
 	selector := ""
 	switch a.Spec.NeedsRollingUpdate {
 	case api.NeedsRollingUpdateControlPlane:
-		selector = "node-role.kubernetes.io/master="
+		selector = "node-role.kubernetes.io/control-plane="
 	case api.NeedsRollingUpdateWorkers:
 		selector = "node-role.kubernetes.io/node="
 	}
