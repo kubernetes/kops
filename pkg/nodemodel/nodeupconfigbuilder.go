@@ -426,7 +426,7 @@ func (n *nodeUpConfigBuilder) BuildConfig(ig *kops.InstanceGroup, wellKnownAddre
 	// others would apply the channel redundantly and hold a cluster-admin kubeconfig they have
 	// no use for. Control-plane groups always run it, since they install the addons.
 	runsChannels := isMaster || role.HasAPIServer()
-	if n.usesExplicitHostedComponents() {
+	if n.usesExplicitComponents() {
 		config.ChannelsNodeLabels = nodelabels.ChannelsNodeLabels(cluster, n.instanceGroups, ig)
 		runsChannels = isMaster || len(config.ChannelsNodeLabels) > 0
 	}
@@ -614,12 +614,12 @@ func (n *nodeUpConfigBuilder) buildWarmPoolImages(ig *kops.InstanceGroup) []stri
 	return unique
 }
 
-// usesExplicitHostedComponents reports whether any instance group configures
-// spec.hostedComponents. While none does, the cluster-wide default in the shared kops-channels
+// usesExplicitComponents reports whether any instance group configures
+// spec.components. While none does, the cluster-wide default in the shared kops-channels
 // manifest applies and nothing needs to be sent per instance group.
-func (n *nodeUpConfigBuilder) usesExplicitHostedComponents() bool {
+func (n *nodeUpConfigBuilder) usesExplicitComponents() bool {
 	for _, ig := range n.instanceGroups {
-		if ig.Spec.HostedComponents != nil {
+		if ig.Spec.Components != nil {
 			return true
 		}
 	}

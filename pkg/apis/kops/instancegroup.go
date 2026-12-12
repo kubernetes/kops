@@ -251,13 +251,13 @@ type InstanceGroupSpec struct {
 	// This is a comma-separated list, so one instance group can take on several
 	// control-plane roles, for example "APIServer,Scheduler".
 	Role InstanceGroupRole `json:"role,omitempty"`
-	// ServesWellKnownServices lists the cluster endpoints that should route traffic to this
+	// Services lists the cluster endpoints that should route traffic to this
 	// instance group. When unset it is derived from the roles; see
 	// InstanceGroup.ServedWellKnownServices.
-	ServesWellKnownServices []WellKnownService `json:"servesWellKnownServices,omitempty"`
-	// HostedComponents lists the cluster components that kOps schedules onto nodes, rather than
+	Services []WellKnownService `json:"services,omitempty"`
+	// Components lists the cluster components that kOps schedules onto nodes, rather than
 	// running as static pods, which should be placed on this instance group.
-	HostedComponents []ClusterComponent `json:"hostedComponents,omitempty"`
+	Components []ClusterComponent `json:"components,omitempty"`
 	// Image is the instance (ami etc) we should use
 	Image string `json:"image,omitempty"`
 	// MinSize is the minimum size of the pool
@@ -579,15 +579,15 @@ func (g *InstanceGroup) RunsKubeControllerManager() bool {
 // ServedWellKnownServices returns the cluster endpoints that should route traffic to this
 // instance group.
 //
-// When spec.servesWellKnownServices is unset the set is derived from the group's roles, so that
+// When spec.services is unset the set is derived from the group's roles, so that
 // clusters predating the field keep their behaviour. Because the field is omitempty an
 // explicitly empty list cannot be told apart from an unset one; that is not a limitation in
 // practice, because the derived value for the one case that needs it -- an API server that
 // exists only to serve the kube-scheduler or kube-controller-manager running beside it -- is
 // already the empty set.
 func (g *InstanceGroup) ServedWellKnownServices() []WellKnownService {
-	if g.Spec.ServesWellKnownServices != nil {
-		return g.Spec.ServesWellKnownServices
+	if g.Spec.Services != nil {
+		return g.Spec.Services
 	}
 
 	role := g.Spec.Role

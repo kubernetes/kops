@@ -337,13 +337,13 @@ func (b *KopsModelContext) UsesSSHBastion() bool {
 }
 
 // usesExplicitWellKnownServices reports whether any instance group configures
-// spec.servesWellKnownServices. Cluster-wide, because the historic defaults it replaces are
+// spec.services. Cluster-wide, because the historic defaults it replaces are
 // themselves cluster-wide. Uses AllInstanceGroups: an apply filtered to a subset of instance
 // groups must still see the whole topology, or it would resolve the endpoints differently from
 // an unfiltered one.
 func (b *KopsModelContext) usesExplicitWellKnownServices() bool {
 	for _, ig := range b.AllInstanceGroups {
-		if ig.Spec.ServesWellKnownServices != nil {
+		if ig.Spec.Services != nil {
 			return true
 		}
 	}
@@ -353,7 +353,7 @@ func (b *KopsModelContext) usesExplicitWellKnownServices() bool {
 // ServesWellKnownService reports whether the given cluster endpoint should route traffic to
 // this instance group.
 //
-// While no instance group in the cluster sets spec.servesWellKnownServices, the historic
+// While no instance group in the cluster sets spec.services, the historic
 // behaviour applies, which the role-derived defaults cannot express because it depends on the
 // other instance groups: a cluster with dedicated API server groups routes externally reachable
 // traffic to those alone, leaving the control-plane groups free for the core controllers. Once

@@ -117,7 +117,7 @@ func TestDeepValidate_WellKnownServiceCoverage(t *testing.T) {
 
 	apiserver := buildMinimalInstanceGroup("apiserver", kopsapi.InstanceGroupRoleAPIServer, "subnet-us-test-1a")
 	// The only API server in the cluster, serving nothing: no internal endpoint for the nodes.
-	apiserver.Spec.ServesWellKnownServices = []kopsapi.WellKnownService{}
+	apiserver.Spec.Services = []kopsapi.WellKnownService{}
 
 	groups = append(groups, apiserver)
 	groups = append(groups, buildMinimalInstanceGroup("etcd", kopsapi.InstanceGroupRoleEtcd, "subnet-us-test-1a"))
@@ -139,11 +139,11 @@ func TestDeepValidate_WellKnownServiceCoverage_Split(t *testing.T) {
 	var groups []*kopsapi.InstanceGroup
 
 	external := buildMinimalInstanceGroup("external", kopsapi.InstanceGroupRoleAPIServer, "subnet-us-test-1a")
-	external.Spec.ServesWellKnownServices = []kopsapi.WellKnownService{
+	external.Spec.Services = []kopsapi.WellKnownService{
 		kopsapi.WellKnownServiceKubeAPIServerExternal,
 	}
 	internal := buildMinimalInstanceGroup("internal", kopsapi.InstanceGroupRoleAPIServer, "subnet-us-test-1a")
-	internal.Spec.ServesWellKnownServices = []kopsapi.WellKnownService{
+	internal.Spec.Services = []kopsapi.WellKnownService{
 		kopsapi.WellKnownServiceKubeAPIServerInternal,
 		kopsapi.WellKnownServiceKopsController,
 	}
@@ -169,7 +169,7 @@ func TestDeepValidate_HostedComponentCoverage(t *testing.T) {
 
 	build := func(components []kopsapi.ClusterComponent) []*kopsapi.InstanceGroup {
 		apiserver := buildMinimalInstanceGroup("apiserver", kopsapi.InstanceGroupRoleAPIServer, "subnet-us-test-1a")
-		apiserver.Spec.HostedComponents = components
+		apiserver.Spec.Components = components
 		return []*kopsapi.InstanceGroup{
 			apiserver,
 			buildMinimalInstanceGroup("etcd", kopsapi.InstanceGroupRoleEtcd, "subnet-us-test-1a"),
@@ -416,7 +416,7 @@ func TestDeepValidate_KopsControllerServedWhereHosted(t *testing.T) {
 	}
 	build := func() []*kopsapi.InstanceGroup {
 		groups := buildSplitControlPlaneGroups("subnet-us-test-1a")
-		groups[0].Spec.HostedComponents = complete
+		groups[0].Spec.Components = complete
 		return append(groups, buildMinimalInstanceGroup("external", kopsapi.InstanceGroupRoleAPIServer, "subnet-us-test-1a"))
 	}
 
@@ -430,7 +430,7 @@ func TestDeepValidate_KopsControllerServedWhereHosted(t *testing.T) {
 	t.Run("the second group serves only the external API endpoint", func(t *testing.T) {
 		c := buildDefaultCluster(t)
 		groups := build()
-		groups[len(groups)-1].Spec.ServesWellKnownServices = []kopsapi.WellKnownService{kopsapi.WellKnownServiceKubeAPIServerExternal}
+		groups[len(groups)-1].Spec.Services = []kopsapi.WellKnownService{kopsapi.WellKnownServiceKubeAPIServerExternal}
 		if err := validation.DeepValidate(c, groups, true, vfs.Context, nil); err != nil {
 			t.Fatalf("Expected no error from DeepValidate, got %v", err)
 		}

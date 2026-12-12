@@ -70,8 +70,8 @@ func ValidateInstanceGroup(g *kops.InstanceGroup, cloud fi.Cloud, strict bool) f
 	}
 
 	allErrs = append(allErrs, validateInstanceGroupRoles(g)...)
-	allErrs = append(allErrs, validateServesWellKnownServices(g)...)
-	allErrs = append(allErrs, validateHostedComponents(g)...)
+	allErrs = append(allErrs, validateServices(g)...)
+	allErrs = append(allErrs, validateComponents(g)...)
 
 	if g.Spec.Tenancy != "" {
 		tenancy := ec2types.Tenancy(g.Spec.Tenancy)
@@ -962,18 +962,18 @@ func validateInstanceGroupRoles(g *kops.InstanceGroup) field.ErrorList {
 	return allErrs
 }
 
-// validateServesWellKnownServices checks that each endpoint listed is one kOps knows about, and
+// validateServices checks that each endpoint listed is one kOps knows about, and
 // that the instance group has a role capable of serving it.
-func validateServesWellKnownServices(g *kops.InstanceGroup) field.ErrorList {
+func validateServices(g *kops.InstanceGroup) field.ErrorList {
 	allErrs := field.ErrorList{}
-	if g.Spec.ServesWellKnownServices == nil {
+	if g.Spec.Services == nil {
 		return allErrs
 	}
 
-	basePath := field.NewPath("spec", "servesWellKnownServices")
+	basePath := field.NewPath("spec", "services")
 	if !featureflag.ExperimentalRoles.Enabled() {
 		allErrs = append(allErrs, field.Forbidden(basePath,
-			"spec.servesWellKnownServices requires the ExperimentalRoles feature flag"))
+			"spec.services requires the ExperimentalRoles feature flag"))
 		return allErrs
 	}
 
@@ -983,7 +983,7 @@ func validateServesWellKnownServices(g *kops.InstanceGroup) field.ErrorList {
 	}
 
 	seen := map[kops.WellKnownService]bool{}
-	for i, service := range g.Spec.ServesWellKnownServices {
+	for i, service := range g.Spec.Services {
 		path := basePath.Index(i)
 
 		if !slices.Contains(kops.AllWellKnownServices, service) {
@@ -1018,18 +1018,18 @@ func validateServesWellKnownServices(g *kops.InstanceGroup) field.ErrorList {
 	return allErrs
 }
 
-// validateHostedComponents checks that each component listed is one kOps knows about and that
+// validateComponents checks that each component listed is one kOps knows about and that
 // the instance group is one it can be placed on.
-func validateHostedComponents(g *kops.InstanceGroup) field.ErrorList {
+func validateComponents(g *kops.InstanceGroup) field.ErrorList {
 	allErrs := field.ErrorList{}
-	if g.Spec.HostedComponents == nil {
+	if g.Spec.Components == nil {
 		return allErrs
 	}
 
-	basePath := field.NewPath("spec", "hostedComponents")
+	basePath := field.NewPath("spec", "components")
 	if !featureflag.ExperimentalRoles.Enabled() {
 		allErrs = append(allErrs, field.Forbidden(basePath,
-			"spec.hostedComponents requires the ExperimentalRoles feature flag"))
+			"spec.components requires the ExperimentalRoles feature flag"))
 		return allErrs
 	}
 
@@ -1039,7 +1039,7 @@ func validateHostedComponents(g *kops.InstanceGroup) field.ErrorList {
 	}
 
 	seen := map[kops.ClusterComponent]bool{}
-	for i, component := range g.Spec.HostedComponents {
+	for i, component := range g.Spec.Components {
 		path := basePath.Index(i)
 
 		if !slices.Contains(kops.AllClusterComponents, component) {
@@ -1055,10 +1055,10 @@ func validateHostedComponents(g *kops.InstanceGroup) field.ErrorList {
 
 	// These components need a kubeconfig signed by the cluster CA and have to come up before
 	// the cluster is ready, which is only true on control-plane instances.
-	if len(g.Spec.HostedComponents) > 0 && !g.IsControlPlaneType() {
+	if len(g.Spec.Components) > 0 && !g.IsControlPlaneType() {
 		allErrs = append(allErrs, field.Forbidden(basePath,
 			"cluster components can only be hosted on a control-plane InstanceGroup"))
-	} else if len(g.Spec.HostedComponents) > 0 {
+	} else if len(g.Spec.Components) > 0 {
 		role := g.Spec.Role
 		switch {
 		case !g.RunsAPIServer():

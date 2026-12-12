@@ -84,7 +84,7 @@ var (
 	APIServerNodes = new("APIServerNodes", Bool(false))
 	// ExperimentalRoles enables the InstanceGroup Role field to have a comma delineated roles list,
 	// as well as the etcd, scheduler, kube-controller-manager, and cloud-controller-manager roles
-	// and the InstanceGroup servesWellKnownServices and hostedComponents fields.
+	// and the InstanceGroup services and components fields.
 	ExperimentalRoles = new("ExperimentalRoles", Bool(false))
 	// UseAddonOperators activates experimental addon operator support
 	UseAddonOperators = new("UseAddonOperators", Bool(false))

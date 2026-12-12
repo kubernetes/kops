@@ -398,7 +398,7 @@ func TestAll(t *testing.T) {
 }
 
 // TestClusterComponentLabelCoversAllComponents makes sure every component in the API has a label,
-// since a component without one could be claimed in spec.hostedComponents and then silently
+// since a component without one could be claimed in spec.components and then silently
 // never placed.
 func TestClusterComponentLabelCoversAllComponents(t *testing.T) {
 	for _, component := range kops.AllClusterComponents {
@@ -413,7 +413,7 @@ func TestChannelsNodeLabels(t *testing.T) {
 		g := &kops.InstanceGroup{}
 		g.ObjectMeta.Name = name
 		g.Spec.Role = role
-		g.Spec.HostedComponents = components
+		g.Spec.Components = components
 		return g
 	}
 	gceCluster := func() *kops.Cluster {

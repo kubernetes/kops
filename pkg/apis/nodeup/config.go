@@ -52,7 +52,7 @@ type Config struct {
 	EtcdManifests []string `json:"etcdManifests,omitempty"`
 	// ChannelsNodeLabels are the labels kops-channels should apply to this instance's node,
 	// which is how the components kOps schedules rather than running as static pods are placed.
-	// Only set when the cluster places them explicitly, with spec.hostedComponents; otherwise
+	// Only set when the cluster places them explicitly, with spec.components; otherwise
 	// the shared kops-channels manifest already carries the cluster-wide default.
 	ChannelsNodeLabels []string `json:"channelsNodeLabels,omitempty"`
 	// ChannelsManifest is the state-store path of the kops-channels static pod manifest,

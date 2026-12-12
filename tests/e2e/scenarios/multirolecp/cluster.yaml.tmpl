@@ -72,7 +72,7 @@ spec:
   maxSize: 1
   minSize: 1
   role: APIServer
-  servesWellKnownServices:
+  services:
   - kube-apiserver-external
   subnets:
   - {{$zone}}
@@ -94,10 +94,10 @@ spec:
   maxSize: 1
   minSize: 1
   role: APIServer
-  servesWellKnownServices:
+  services:
   - kube-apiserver-internal
   - kops-controller
-  hostedComponents:
+  components:
   - cloud-controller-manager
   - kops-controller
   - kops-channel
