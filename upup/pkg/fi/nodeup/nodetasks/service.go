@@ -241,7 +241,14 @@ func (e *Service) Find(_ *fi.NodeupContext) (*Service, error) {
 		actual.Running = new(false)
 	}
 
-	actual.Enabled = new(parseUnitFileStateEnabled(properties["UnitFileState"]))
+	unitFileState := properties["UnitFileState"]
+	if unitFileState == "static" && (e.Definition == nil || *e.Definition == *actual.Definition) {
+		// The unit file has no [Install] section, so enable and disable do nothing with it.
+		// There is no difference to report unless the unit file itself is being replaced.
+		actual.Enabled = e.Enabled
+	} else {
+		actual.Enabled = new(parseUnitFileStateEnabled(unitFileState))
+	}
 
 	return actual, nil
 }
