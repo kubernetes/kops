@@ -95,6 +95,8 @@ Each build directory contains the following hierarchy:
 ├── started.json               # Build start metadata
 └── artifacts/
     ├── junit_*.xml            # JUnit test results
+    ├── dump-summary.json      # Compact triage index (node statuses, IG failures, unhealthy pods, errors)
+    ├── cloud-instance-groups.yaml # Cloud provider view of instance groups and provisioning failures
     ├── toolbox-dump.yaml      # kops toolbox dump output
     ├── cluster.yaml           # kops get cluster -o yaml
     ├── instancegroups.yaml    # kops get instancegroups -o yaml
@@ -113,6 +115,7 @@ Each build directory contains the following hierarchy:
     └── {node-name}/           # Per-node directory (one per dumped VM)
         ├── journal.log        # Full systemd journal (journalctl --output=short-precise)
         ├── kern.log           # Kernel log (journalctl -k)
+        ├── var-log-kern.log   # /var/log/kern.log (preserved with var-log- prefix when colliding with journalctl output)
         ├── kubelet.log        # Kubelet service log
         ├── containerd.log     # Container runtime log
         ├── kube-proxy.log     # kube-proxy log
@@ -158,6 +161,13 @@ Each build directory contains the following hierarchy:
         ├── external-dns.log   # external-dns pod logs
         └── dns-controller.log # dns-controller pod logs
 ```
+
+### Dump Sanitization and Formatting Notes
+
+- **Triage index**: Start with `dump-summary.json` for a bounded overview of cloud instance group launch failures, per-node dump outcomes (`dumped`, `partial`, `unreachable`, `console-only`), unhealthy or restarting pods with their log directories, and dump errors.
+- **Empty resource lists omitted**: `cluster-info/` only writes resource files that contain at least one item; empty `items: []` lists and 0-byte command outputs are skipped.
+- **Text sanitization and redaction**: Text logs (node logs, serial console output, and pod logs) are normalized to valid UTF-8 with ANSI escape sequences, NUL/control bytes, and carriage-return progress overwrites stripped. Secret `data`, `stringData`, and sensitive annotations (such as `kubectl.kubernetes.io/last-applied-configuration`), as well as PEM private key blocks, `Bearer`/`Basic` authorization tokens, `AWS_SECRET_ACCESS_KEY`, and `client-key-data` lines, are redacted. Compressed rotated logs (such as `.gz`) are copied verbatim.
+- **Line wrapping**: Text log lines longer than 4096 bytes are wrapped at UTF-8 rune boundaries so automated readers and coding agents do not abort on oversized lines. Note that wrapped structured log lines (such as long JSONL entries) span multiple lines and must be rejoined if parsed line-by-line.
 
 ### Node Dump Priority
 
