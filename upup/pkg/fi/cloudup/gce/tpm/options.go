@@ -16,6 +16,8 @@ limitations under the License.
 
 package gcetpm
 
+import "strings"
+
 // TPMVerifierOptions describes how we authenticate instances with GCE TPM authentication.
 type TPMVerifierOptions struct {
 	// ProjectID is the GCP project we require
@@ -24,9 +26,30 @@ type TPMVerifierOptions struct {
 	// Region is the region we require instances to be in.
 	Region string `json:"region,omitempty"`
 
+	// Regions lists all allowed regions for multi-region GCE clusters.
+	// When non-empty, it takes precedence over Region.
+	Regions []string `json:"regions,omitempty"`
+
 	// ClusterName is the cluster-name tag we require
 	ClusterName string `json:"clusterName,omitempty"`
 
 	// MaxTimeSkew is the maximum time skew to allow (in seconds)
 	MaxTimeSkew int64 `json:"MaxTimeSkew,omitempty"`
+}
+
+// IsZoneAllowed reports whether zone (either a zone name or full GCE zone URL)
+// belongs to an allowed region.
+func (o *TPMVerifierOptions) IsZoneAllowed(zone string) bool {
+	if idx := strings.LastIndex(zone, "/"); idx != -1 {
+		zone = zone[idx+1:]
+	}
+	if len(o.Regions) > 0 {
+		for _, r := range o.Regions {
+			if r != "" && strings.HasPrefix(zone, r+"-") {
+				return true
+			}
+		}
+		return false
+	}
+	return o.Region != "" && strings.HasPrefix(zone, o.Region+"-")
 }

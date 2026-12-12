@@ -900,12 +900,32 @@ func (tf *TemplateFunctions) KopsControllerConfig() (string, error) {
 		case kops.CloudProviderGCE:
 			c := tf.cloud.(gce.GCECloud)
 
-			config.Server.Provider.GCE = &gcetpm.TPMVerifierOptions{
+			opts := &gcetpm.TPMVerifierOptions{
 				ProjectID:   c.Project(),
 				ClusterName: tf.ClusterName(),
 				Region:      tf.Region,
 				MaxTimeSkew: 300,
 			}
+			var regions []string
+			seen := make(map[string]struct{})
+			if tf.Region != "" {
+				seen[tf.Region] = struct{}{}
+				regions = append(regions, tf.Region)
+			}
+			for _, sn := range cluster.Spec.Networking.Subnets {
+				if sn.Region == "" {
+					continue
+				}
+				if _, ok := seen[sn.Region]; !ok {
+					seen[sn.Region] = struct{}{}
+					regions = append(regions, sn.Region)
+				}
+			}
+			if len(regions) > 1 {
+				sort.Strings(regions)
+				opts.Regions = regions
+			}
+			config.Server.Provider.GCE = opts
 
 		case kops.CloudProviderHetzner:
 			config.Server.Provider.Hetzner = &hetzner.HetznerVerifierOptions{}
