@@ -109,6 +109,9 @@ func TestDeepValidate_CompositeRole_RequiresGCE(t *testing.T) {
 // TestDeepValidate_WellKnownServiceCoverage checks that the cluster refuses to come up when
 // nothing serves an endpoint it cannot work without.
 func TestDeepValidate_WellKnownServiceCoverage(t *testing.T) {
+	featureflag.ParseFlags("+ExperimentalRoles")
+	defer featureflag.ParseFlags("-ExperimentalRoles")
+
 	c := buildDefaultCluster(t)
 	var groups []*kopsapi.InstanceGroup
 
@@ -129,6 +132,9 @@ func TestDeepValidate_WellKnownServiceCoverage(t *testing.T) {
 // control plane needs: one API server group fronting external clients, another serving the
 // cluster internally and hosting kops-controller.
 func TestDeepValidate_WellKnownServiceCoverage_Split(t *testing.T) {
+	featureflag.ParseFlags("+ExperimentalRoles")
+	defer featureflag.ParseFlags("-ExperimentalRoles")
+
 	c := buildDefaultCluster(t)
 	var groups []*kopsapi.InstanceGroup
 
@@ -158,6 +164,9 @@ func TestDeepValidate_WellKnownServiceCoverage_Split(t *testing.T) {
 // component nothing claims is simply never scheduled, which is a cluster that silently never
 // finishes coming up.
 func TestDeepValidate_HostedComponentCoverage(t *testing.T) {
+	featureflag.ParseFlags("+ExperimentalRoles")
+	defer featureflag.ParseFlags("-ExperimentalRoles")
+
 	build := func(components []kopsapi.ClusterComponent) []*kopsapi.InstanceGroup {
 		apiserver := buildMinimalInstanceGroup("apiserver", kopsapi.InstanceGroupRoleAPIServer, "subnet-us-test-1a")
 		apiserver.Spec.HostedComponents = components
@@ -397,6 +406,9 @@ func buildSplitControlPlaneGroups(subnet string) []*kopsapi.InstanceGroup {
 // explicitly, every group behind the kops-controller load balancer also runs kops-controller.
 // Otherwise nodes' bootstrap requests are sent to instances with nothing listening.
 func TestDeepValidate_KopsControllerServedWhereHosted(t *testing.T) {
+	featureflag.ParseFlags("+ExperimentalRoles")
+	defer featureflag.ParseFlags("-ExperimentalRoles")
+
 	complete := []kopsapi.ClusterComponent{
 		kopsapi.ClusterComponentKopsChannel,
 		kopsapi.ClusterComponentKopsController,
