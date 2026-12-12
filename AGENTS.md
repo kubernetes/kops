@@ -1,126 +1,65 @@
-# kOps Project Overview
+# kOps Agent Guide
 
-kOps is a command-line tool for creating, destroying, upgrading, and maintaining production-grade, highly available Kubernetes clusters. It is written in Go and supports multiple cloud providers, including AWS, GCP, DigitalOcean, Hetzner, OpenStack, and Azure.
+kOps manages Kubernetes clusters on AWS, GCE, Azure, DigitalOcean, Hetzner, OpenStack, Scaleway, Linode, and Metal.
 
-The project is well-structured, with a clear separation of concerns between the different packages. The `cmd` directory contains the main entry points for the `kops` CLI and other related commands. The `pkg` directory contains the core logic for managing clusters, and the `upup` directory contains the code for provisioning cloud infrastructure.
+## Layout
 
-The project has a comprehensive test suite, including unit tests, integration tests, and end-to-end tests. It also has a robust CI/CD pipeline that runs these tests on every pull request.
-
-## Building and Running
-
-### Prerequisites
-
-* `make`
-
-### Building
-
-To build the `kops` binary, run the following command:
-
-```bash
-make kops
+```
+cmd/kops/                             CLI (cobra), integration_test.go, create_cluster_integration_test.go
+cmd/kops-controller/                  In-cluster daemon (node identity, bootstrap)
+pkg/apis/kops/                        Unversioned API, v1alpha2/, v1alpha3/, validation/
+pkg/collections/                      Generic set and collection helpers
+pkg/model/                            Builders (awsmodel/, gcemodel/, iam/iam_builder.go)
+upup/pkg/fi/cloudup/                  Apply flow, clouds, fi.Task (awstasks/, gcetasks/, ...)
+upup/models/cloudup/resources/addons/ Addon templates (Cilium, CoreDNS, controllers)
+nodeup/pkg/model/                     Node bootstrap (kubelet, containerd, systemd)
+dns-controller/, channels/, discovery/ Controllers and services
+k8s/crds/                             Generated CRDs
+pkg/assets/assetdata/                 Node binary SHA256 hashes
+tests/integration/                    Golden fixtures (update_cluster/, create_cluster/)
+hack/                                 Verify, format, and regeneration scripts
 ```
 
-This will create the `kops` binary in the `.build/dist/<os>/<arch>` directory.
+## Constraints
 
-To build all the binaries, including `kops`, `nodeup`, and `channels`, run the following command:
+- **Generated files are read-only**: never hand-edit `zz_generated.*`, `*_fitask.go`, `k8s/crds/`, `docs/cli/`, or `tests/integration/`. Run the generator instead.
+- **InstanceGroup roles**: `InstanceGroup.Spec.Role` is a comma-separated list of roles. Never compare it with `==`/`!=` or `switch` on `.Spec.Role`; call `HasControlPlane()`, `HasNode()`, `HasBastion()`, `HasAPIServer()`, `HasEtcd()`, `HasScheduler()`, `HasKubeControllerManager()`, or `PrimaryRole()`. A switch that must match the whole value requires a trailing `kops:single-role-switch` comment (`hack/verify-ig-role-comparisons.sh`).
+- **AWS ARNs**: never hardcode `arn:aws:` or `arn::`; use the dynamic AWS partition (`hack/verify-terraform.sh`).
+- **Boilerplate headers**: new source files need the Apache 2.0 `Copyright The Kubernetes Authors.` header from `hack/boilerplate/` with no year (`./hack/update-header.sh`, `hack/verify-boilerplate.sh`).
+- **Vendored Go modules**: `vendor/` is committed and the repo has nested `go.mod` modules (`hack/`, `tests/e2e/`, `tests/e2e/scenarios/ai-conformance/`, `tools/...`). After editing `go.mod`, run `make gomod` (`go get` alone fails CI).
 
-```bash
-make all
-```
+## Build, Generate, and Verify
 
-### Running
+- **Build**: `make kops` outputs `.build/dist/<os>/<arch>/kops`; `make kops-install` installs to `$GOBIN` (`make nodeup-install` and `make all-install` exist; there is no `make install`). `make nodeup` builds Linux `nodeup`. `make all` builds `kops`, `nodeup`, and `ko` images (`kops-controller`, `kops-channels`, `dns-controller`, `kube-apiserver-healthcheck`, `discovery-server`).
+- **API and codegen**: edit unversioned `pkg/apis/kops/`, `pkg/apis/kops/v1alpha2/`, and `pkg/apis/kops/v1alpha3/`, then run `make apimachinery` and `make crds` ([docs/contributing/api_updates.md](docs/contributing/api_updates.md)). Run `make codegen` for `*_fitask.go` in `upup/pkg/fi/` and `make gen-cli-docs` for `docs/cli/`.
+- **Golden fixtures**: run `./hack/update-expected.sh [pkg] [TestRegex]` (clears cloud env vars and sets `KUBECONFIG=/dev/null`) and inspect the diff. Remove orphaned fixture files when renaming manifests.
+- **Dependencies**: read [docs/dependency-updates.md](docs/dependency-updates.md) (pin table), [docs/contributing/updating-dependencies.md](docs/contributing/updating-dependencies.md) (workflow), and [docs/contributing/go-version-policy.md](docs/contributing/go-version-policy.md) (Go version policy). Run `./hack/generate-asset-hashes.sh` for node binaries (`pkg/assets/assetdata/`). Check `pkg/model/iam/iam_builder.go` for cloud controller IAM changes.
+- **Tests across modules**: bare `go test ./...` skips nested `go.mod` modules; `make test`, `make govet`, `make verify-golangci-lint`, and `make gomod` cover every module (use `go test ./pkg/...` while iterating).
+- **Format, lint, and CI**: run `make gofmt`, `make goimports`, `./hack/update-header.sh`, `make verify-shellcheck`, `make verify-terraform`, `make verify-ig-role-comparisons`, and `make verify-golangci-lint` (`gocritic`, `gosec`, `misspell`; `.golangci.yaml` leaves locale unset so US and UK spellings pass). Run `make verify` or `make quick-ci` for fast presubmit checks, or `make ci` for the full suite.
 
-To run the `kops` binary, you can either run it directly from the `dist` directory or install it to your `$GOPATH/bin` directory by running the following command:
-
-```bash
-make install
-```
-
-### Testing
-
-To run the unit tests, run the following command:
-
-```bash
-make test
-```
-
-To run the verification scripts, run the following command:
-
-```bash
-make verify
-```
-
-To run the full suite of CI checks, run the following command:
-
-```bash
-make ci
-```
-
-## Development Conventions
-
-### Guidelines for Programming Assistance
-
-When assisting with programming tasks, you will adhere to the following principles:
-
-* **Follow Requirements**: Carefully follow the user's requirements to the letter.
-* **Plan First**: For any non-trivial change, first describe a detailed, step-by-step plan, including the files you intend to modify and the tests you will add or update.
-* **Test Thoroughly**: Implement comprehensive tests to ensure correctness and prevent regressions.
-* **Comment Intelligently**: Add comments to explain the "why" behind complex or non-obvious code, keeping in mind that the reader may not be a Kubernetes expert.
-* **No TODOs**: Leave no `TODO` comments, placeholders, or incomplete implementations.
-* **Prioritize Correctness**: Always prioritize security, scalability, and maintainability in your implementations.
-
-### Avoiding Loops
-
-When performing complex tasks, especially those involving code modifications and verification, it's important to avoid getting into loops. A loop can occur when the agent repeatedly tries the same action without success, or when it gets stuck in a cycle of analysis, action, and failure.
-
-To avoid loops:
-*   **Analyze the problem carefully**: Before taking any action, make sure you understand the problem and have a clear plan to solve it.
-*   **Break down the problem**: Break down complex problems into smaller, more manageable steps.
-*   **Verify each step**: After each step, verify that it was successful before moving on to the next one.
-*   **Don't repeat failed actions**: If an action fails, don't just repeat it. Analyze the cause of the failure and try a different approach.
-*   **Ask for help**: If you're stuck, don't hesitate to ask for help from the user.
-
-### Code Style
-
-The project follows the standard Go code style and the official [Kubernetes coding conventions](https://www.k8s.dev/docs/guide/coding-convention/). All code should be formatted with `gofmt` and `goimports`. You can format the code by running the following commands:
-
-```bash
-make gofmt
-make goimports
-```
+## Code and Writing
 
 Prefer `k8s.io/kops/pkg/collections` (for example `collections.NewSet`, and `collections.SortedList`) for generic sets and collection operations instead of hand-rolling `map[T]struct{}` deduplication or using deprecated helpers like `sets.NewString`.
 
-### Linting
+- **Readability over micro-optimization**: write clear, idiomatic Go and let the compiler handle micro-optimizations. Keep explicit normalization or control flow when it clarifies intent.
+- **Preserve comments and intentional branches**: do not restructure code in ways that destroy explanatory comments or explicit branches (for example an empty `case` or `if`/`else` arm documenting why a branch does nothing).
+- **Reuse and stay minimal**: search the repo before adding a helper, flag, or fixture. Build only what the change needs, delete code your change makes unused, and leave no `TODO`s.
+- **Fail loudly**: return specific, actionable errors. Ignore only specific expected errors (such as `os.ErrNotExist`), do not fall back silently, and keep defensive checks unless the invariant clearly holds.
+- **Shell scripts**: put non-trivial shell code in standalone `.sh` scripts so `hack/verify-shellcheck.sh` lints it.
+- **Prose and naming**: write short active-voice sentences stating what code does and why, not how it evolved. State invariants in concurrency, storage, and security code. Avoid unnecessary identifier abbreviations outside standard Go idioms (`ctx`, `err`, `ok`, `mu`, `wg`, loop indices, short receivers). Avoid filler words and overselling. Check every claim in comments, docs, and PR descriptions against the code.
 
-The project uses `golangci-lint` to lint the code. You can run the linter by running the following command:
+## Testing
 
-```bash
-make verify-golangci-lint
-```
+- **Prefer golden `update cluster` tests for new configurations**: add or extend a scenario under `tests/integration/update_cluster/` (`complex/` or a new scenario in `cmd/kops/integration_test.go`) rather than writing bespoke unit tests of model builders, so the rendered Terraform is verified and reviewable. Regenerate with `./hack/update-expected.sh`, inspect the diff, and validate Terraform with `make verify-terraform` ([docs/contributing/testing.md](docs/contributing/testing.md)).
+- **Cover CLI and defaulting paths**: add a `kops create cluster` golden test under `tests/integration/create_cluster/` (`cmd/kops/create_cluster_integration_test.go`) when CLI flags or defaulting need coverage.
+- **Unit tests**: write table-driven tests for isolated pure logic (parsers, validation in `pkg/apis/kops/validation/`, CIDR math).
+- **Test quality**: test through public entry points and real producers rather than mutating internal fields; inject faults at boundaries (fake clouds, filesystem). Confirm each new test fails without your change. Do not use fixed sleeps or add trivial tests just for coverage.
 
-### Dependencies
+## Git, PRs, and Guides
 
-The project uses Go modules to manage dependencies. To add a new dependency, add it to the `go.mod` file and then run the following command:
-
-```bash
-make gomod
-```
-
-### Commits
-
-The project follows the conventional commit message format.
-
-### Contributions
-
-Contributions are welcome! Before submitting a pull request, please open an issue to discuss your proposed changes. All pull requests must be reviewed and approved by a maintainer before they can be merged.
-
-## E2E CI Failure Troubleshooting
-
-For investigating E2E CI job failures — including locating artifacts, diagnosing root causes, and finding correlations across failing jobs — see [docs/e2e-failure-troubleshooting.md](docs/e2e-failure-troubleshooting.md).
-
-## Updating Third-Party Dependencies
-
-For updating any pinned third-party dependency — Go modules, addon manifests, node components,
-GitHub Actions, e2e scenario charts, and the regeneration/verification each one requires — see
-[docs/dependency-updates.md](docs/dependency-updates.md).
+- **Scope**: one concern per PR; separate features, refactors, mechanical moves/renames, and each dependency bump. Stay in scope during review.
+- **Merge commits, not squash**: every commit lands verbatim on `master` and must build on its own. When addressing review feedback, fold fixes back into the commit they correct instead of stacking fixup commits.
+- **Split generated churn**: commit hand-written changes first, then generated output named after its command (`./hack/update-expected.sh`, `make gomod`, `make apimachinery`).
+- **Commit messages**: state what changed and why in plain English (git history outlives PR descriptions). Match surrounding history (bare imperative, `<area>: <summary>`, or conventional). Never include `#1234`, `Fixes #1234`, `@mentions`, GitHub URLs, headings, test plans, or AI `Co-authored-by:` trailers; put issue references in the PR description.
+- **Self-review and AI disclosure**: review your own diff before asking for review. Disclose in the PR description if AI was used and briefly describe how, and remind the human author that they are responsible for all submitted changes. Contributions require the Linux Foundation CLA ([CONTRIBUTING.md](CONTRIBUTING.md)).
+- **Guides**: for E2E failures, read [docs/e2e-failure-troubleshooting.md](docs/e2e-failure-troubleshooting.md) and inspect logs, artifacts, and regenerated templates rather than blindly retesting CNI, CSI, or controller changes. Feature walkthrough: [docs/contributing/adding_a_feature.md](docs/contributing/adding_a_feature.md).
