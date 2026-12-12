@@ -383,7 +383,7 @@ func validateInstanceGroupRoleCombinations(c *kops.Cluster, groups []*kops.Insta
 }
 
 // validateWellKnownServiceCoverage checks that something in the cluster serves each endpoint the
-// cluster cannot work without. Instance groups that do not set spec.servesWellKnownServices
+// cluster cannot work without. Instance groups that do not set spec.services
 // derive it from their roles, so this passes for any cluster that predates the field.
 func validateWellKnownServiceCoverage(c *kops.Cluster, groups []*kops.InstanceGroup) error {
 	served := map[kops.WellKnownService]int{}
@@ -405,7 +405,7 @@ func validateWellKnownServiceCoverage(c *kops.Cluster, groups []*kops.InstanceGr
 
 	for _, service := range required {
 		if served[service] == 0 {
-			return fmt.Errorf("no InstanceGroup serves the %q endpoint; set spec.servesWellKnownServices on the InstanceGroup that should", service)
+			return fmt.Errorf("no InstanceGroup serves the %q endpoint; set spec.services on the InstanceGroup that should", service)
 		}
 	}
 
@@ -416,12 +416,12 @@ func validateWellKnownServiceCoverage(c *kops.Cluster, groups []*kops.InstanceGr
 // somewhere. kOps schedules these rather than running them as static pods, placing them by node
 // label, so a component no instance group claims is never scheduled at all.
 //
-// Only checked once an instance group configures spec.hostedComponents. Until then every
+// Only checked once an instance group configures spec.components. Until then every
 // instance group with an API server claims every component, so there is nothing to get wrong.
 func validateHostedComponentCoverage(c *kops.Cluster, groups []*kops.InstanceGroup) error {
 	explicit := false
 	for _, g := range groups {
-		if g.Spec.HostedComponents != nil {
+		if g.Spec.Components != nil {
 			explicit = true
 			break
 		}
@@ -432,7 +432,7 @@ func validateHostedComponentCoverage(c *kops.Cluster, groups []*kops.InstanceGro
 
 	hosted := map[kops.ClusterComponent]bool{}
 	for _, g := range groups {
-		for _, component := range g.Spec.HostedComponents {
+		for _, component := range g.Spec.Components {
 			hosted[component] = true
 		}
 	}
@@ -453,7 +453,7 @@ func validateHostedComponentCoverage(c *kops.Cluster, groups []*kops.InstanceGro
 
 	for _, component := range required {
 		if !hosted[component] {
-			return fmt.Errorf("no InstanceGroup hosts the %q component; add it to spec.hostedComponents on the InstanceGroup that should run it", component)
+			return fmt.Errorf("no InstanceGroup hosts the %q component; add it to spec.components on the InstanceGroup that should run it", component)
 		}
 	}
 
@@ -462,8 +462,8 @@ func validateHostedComponentCoverage(c *kops.Cluster, groups []*kops.InstanceGro
 	// balancer sends bootstrap requests to instances with nothing listening.
 	for _, g := range groups {
 		if g.ServesWellKnownService(kops.WellKnownServiceKopsController) &&
-			!slices.Contains(g.Spec.HostedComponents, kops.ClusterComponentKopsController) {
-			return fmt.Errorf("InstanceGroup %q serves the %q endpoint but does not host the %q component; add it to spec.hostedComponents, or set spec.servesWellKnownServices so that it does not serve the endpoint",
+			!slices.Contains(g.Spec.Components, kops.ClusterComponentKopsController) {
+			return fmt.Errorf("InstanceGroup %q serves the %q endpoint but does not host the %q component; add it to spec.components, or set spec.services so that it does not serve the endpoint",
 				g.Name, kops.WellKnownServiceKopsController, kops.ClusterComponentKopsController)
 		}
 	}

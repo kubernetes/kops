@@ -174,7 +174,7 @@ func TestServesWellKnownService(t *testing.T) {
 		g := &kops.InstanceGroup{}
 		g.ObjectMeta.Name = name
 		g.Spec.Role = role
-		g.Spec.ServesWellKnownServices = services
+		g.Spec.Services = services
 		return g
 	}
 

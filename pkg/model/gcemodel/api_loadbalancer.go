@@ -159,7 +159,7 @@ func (b *APILoadBalancerBuilder) createInternalLB(c *fi.CloudupModelBuilderConte
 	c.AddTask(hc)
 
 	// Each backend service gets the MIGs of the instance groups that serve its endpoint. An
-	// instance group's roles say what it runs; spec.servesWellKnownServices says what traffic
+	// instance group's roles say what it runs; spec.services says what traffic
 	// should reach it, which is what decides load balancer membership.
 	var apiIGMs []*gcetasks.InstanceGroupManager
 	var etcdIGMs []*gcetasks.InstanceGroupManager

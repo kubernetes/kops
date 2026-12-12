@@ -125,7 +125,7 @@ func (b *ChannelsBuilder) buildPod(channels []string) (*v1.Pod, error) {
 
 	// This manifest is shared by every instance group that runs kops-channels, so it carries the
 	// cluster-wide default. Clusters that place components explicitly, with
-	// spec.hostedComponents, have nodeup replace this argument with the labels for the instance
+	// spec.components, have nodeup replace this argument with the labels for the instance
 	// group it is configuring.
 	nodeLabel := strings.Join(nodelabels.LegacyChannelsNodeLabels(b.Cluster, b.AllInstanceGroups), ",")
 

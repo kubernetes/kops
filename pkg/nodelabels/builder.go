@@ -78,7 +78,7 @@ func All() []string {
 }
 
 // LegacyChannelsNodeLabels returns the labels kops-channels applied to its own node before
-// spec.hostedComponents existed: the control-plane label when the cluster has a full
+// spec.components existed: the control-plane label when the cluster has a full
 // control-plane instance group, and the per-component kOps labels when the control plane is
 // split out.
 func LegacyChannelsNodeLabels(cluster *api.Cluster, allInstanceGroups []*api.InstanceGroup) []string {
@@ -104,13 +104,13 @@ func LegacyChannelsNodeLabels(cluster *api.Cluster, allInstanceGroups []*api.Ins
 // should apply to its own node. The components kOps schedules rather than running as static pods
 // are placed by selecting on these labels, so this is what decides where they run.
 //
-// While no instance group in the cluster configures spec.hostedComponents, every instance group
+// While no instance group in the cluster configures spec.components, every instance group
 // that runs kops-channels claims every component, as it did before the field existed. Once any
 // instance group sets it, each group claims only what it lists.
 func ChannelsNodeLabels(cluster *api.Cluster, allInstanceGroups []*api.InstanceGroup, ig *api.InstanceGroup) []string {
 	explicit := false
 	for _, other := range allInstanceGroups {
-		if other.Spec.HostedComponents != nil {
+		if other.Spec.Components != nil {
 			explicit = true
 			break
 		}
@@ -118,7 +118,7 @@ func ChannelsNodeLabels(cluster *api.Cluster, allInstanceGroups []*api.InstanceG
 
 	if explicit {
 		var labels []string
-		for _, component := range ig.Spec.HostedComponents {
+		for _, component := range ig.Spec.Components {
 			if label, ok := ClusterComponentLabel[component]; ok {
 				labels = append(labels, label)
 			}

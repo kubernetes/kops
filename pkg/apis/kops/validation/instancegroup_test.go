@@ -2065,7 +2065,7 @@ func TestValidateInstanceGroupCompositeRoles(t *testing.T) {
 	}
 }
 
-func TestValidateServesWellKnownServices(t *testing.T) {
+func TestValidateServices(t *testing.T) {
 	grid := []struct {
 		Description    string
 		Role           kops.InstanceGroupRole
@@ -2082,14 +2082,14 @@ func TestValidateServesWellKnownServices(t *testing.T) {
 			Description:    "rejected without the feature flag",
 			Role:           kops.InstanceGroupRoleAPIServer,
 			Services:       []kops.WellKnownService{kops.WellKnownServiceKubeAPIServerExternal},
-			ExpectedErrors: []string{"Forbidden::spec.servesWellKnownServices"},
+			ExpectedErrors: []string{"Forbidden::spec.services"},
 			ExpectedDetail: "ExperimentalRoles",
 		},
 		{
 			Description:    "explicitly empty list is also rejected without the feature flag",
 			Role:           kops.InstanceGroupRoleScheduler,
 			Services:       []kops.WellKnownService{},
-			ExpectedErrors: []string{"Forbidden::spec.servesWellKnownServices"},
+			ExpectedErrors: []string{"Forbidden::spec.services"},
 			ExpectedDetail: "ExperimentalRoles",
 		},
 		{
@@ -2127,7 +2127,7 @@ func TestValidateServesWellKnownServices(t *testing.T) {
 			Role:           kops.InstanceGroupRoleAPIServer,
 			FeatureFlag:    true,
 			Services:       []kops.WellKnownService{"not-a-service"},
-			ExpectedErrors: []string{"Unsupported value::spec.servesWellKnownServices[0]"},
+			ExpectedErrors: []string{"Unsupported value::spec.services[0]"},
 		},
 		{
 			Description: "duplicate service",
@@ -2137,28 +2137,28 @@ func TestValidateServesWellKnownServices(t *testing.T) {
 				kops.WellKnownServiceKubeAPIServerInternal,
 				kops.WellKnownServiceKubeAPIServerInternal,
 			},
-			ExpectedErrors: []string{"Duplicate value::spec.servesWellKnownServices[1]"},
+			ExpectedErrors: []string{"Duplicate value::spec.services[1]"},
 		},
 		{
 			Description:    "etcd group cannot serve the API server",
 			Role:           kops.InstanceGroupRoleEtcd,
 			FeatureFlag:    true,
 			Services:       []kops.WellKnownService{kops.WellKnownServiceKubeAPIServerInternal},
-			ExpectedErrors: []string{"Forbidden::spec.servesWellKnownServices[0]"},
+			ExpectedErrors: []string{"Forbidden::spec.services[0]"},
 		},
 		{
 			Description:    "API server group cannot serve etcd it does not run",
 			Role:           kops.InstanceGroupRoleAPIServer,
 			FeatureFlag:    true,
 			Services:       []kops.WellKnownService{kops.WellKnownServiceEtcdMain},
-			ExpectedErrors: []string{"Forbidden::spec.servesWellKnownServices[0]"},
+			ExpectedErrors: []string{"Forbidden::spec.services[0]"},
 		},
 		{
 			Description:    "node cannot serve kops-controller",
 			Role:           kops.InstanceGroupRoleNode,
 			FeatureFlag:    true,
 			Services:       []kops.WellKnownService{kops.WellKnownServiceKopsController},
-			ExpectedErrors: []string{"Forbidden::spec.servesWellKnownServices[0]"},
+			ExpectedErrors: []string{"Forbidden::spec.services[0]"},
 		},
 	}
 
@@ -2171,7 +2171,7 @@ func TestValidateServesWellKnownServices(t *testing.T) {
 
 			ig := createMinimalInstanceGroup()
 			ig.Spec.Role = g.Role
-			ig.Spec.ServesWellKnownServices = g.Services
+			ig.Spec.Services = g.Services
 
 			errList := ValidateInstanceGroup(ig, nil, true)
 			testErrors(t, g.Description, errList, g.ExpectedErrors)
@@ -2184,7 +2184,7 @@ func TestValidateServesWellKnownServices(t *testing.T) {
 	}
 }
 
-func TestValidateHostedComponents(t *testing.T) {
+func TestValidateComponents(t *testing.T) {
 	grid := []struct {
 		Description    string
 		Role           kops.InstanceGroupRole
@@ -2201,14 +2201,14 @@ func TestValidateHostedComponents(t *testing.T) {
 			Description:    "rejected without the feature flag",
 			Role:           kops.InstanceGroupRoleAPIServer,
 			Components:     []kops.ClusterComponent{kops.ClusterComponentKopsController},
-			ExpectedErrors: []string{"Forbidden::spec.hostedComponents"},
+			ExpectedErrors: []string{"Forbidden::spec.components"},
 			ExpectedDetail: "ExperimentalRoles",
 		},
 		{
 			Description:    "explicitly empty list is also rejected without the feature flag",
 			Role:           kops.InstanceGroupRoleAPIServer,
 			Components:     []kops.ClusterComponent{},
-			ExpectedErrors: []string{"Forbidden::spec.hostedComponents"},
+			ExpectedErrors: []string{"Forbidden::spec.components"},
 			ExpectedDetail: "ExperimentalRoles",
 		},
 		{
@@ -2233,7 +2233,7 @@ func TestValidateHostedComponents(t *testing.T) {
 			Role:           kops.InstanceGroupRoleAPIServer,
 			FeatureFlag:    true,
 			Components:     []kops.ClusterComponent{"not-a-component"},
-			ExpectedErrors: []string{"Unsupported value::spec.hostedComponents[0]"},
+			ExpectedErrors: []string{"Unsupported value::spec.components[0]"},
 		},
 		{
 			Description: "duplicate component",
@@ -2243,49 +2243,49 @@ func TestValidateHostedComponents(t *testing.T) {
 				kops.ClusterComponentKopsController,
 				kops.ClusterComponentKopsController,
 			},
-			ExpectedErrors: []string{"Duplicate value::spec.hostedComponents[1]"},
+			ExpectedErrors: []string{"Duplicate value::spec.components[1]"},
 		},
 		{
 			Description:    "worker nodes cannot host cluster components",
 			Role:           kops.InstanceGroupRoleNode,
 			FeatureFlag:    true,
 			Components:     []kops.ClusterComponent{kops.ClusterComponentKopsController},
-			ExpectedErrors: []string{"Forbidden::spec.hostedComponents"},
+			ExpectedErrors: []string{"Forbidden::spec.components"},
 		},
 		{
 			Description:    "bastions cannot host cluster components",
 			Role:           kops.InstanceGroupRoleBastion,
 			FeatureFlag:    true,
 			Components:     []kops.ClusterComponent{kops.ClusterComponentKopsChannel},
-			ExpectedErrors: []string{"Forbidden::spec.hostedComponents"},
+			ExpectedErrors: []string{"Forbidden::spec.components"},
 		},
 		{
 			Description:    "an etcd group has no API server for the components to talk to",
 			Role:           kops.InstanceGroupRoleEtcd,
 			FeatureFlag:    true,
 			Components:     []kops.ClusterComponent{kops.ClusterComponentCloudControllerManager},
-			ExpectedErrors: []string{"Forbidden::spec.hostedComponents"},
+			ExpectedErrors: []string{"Forbidden::spec.components"},
 		},
 		{
 			Description:    "a scheduler group has no API server for the components to talk to",
 			Role:           kops.InstanceGroupRoleScheduler,
 			FeatureFlag:    true,
 			Components:     []kops.ClusterComponent{kops.ClusterComponentKopsController},
-			ExpectedErrors: []string{"Forbidden::spec.hostedComponents"},
+			ExpectedErrors: []string{"Forbidden::spec.components"},
 		},
 		{
 			Description:    "the scheduler taint on an API server and scheduler group repels kops-controller",
 			Role:           kops.InstanceGroupRoleAPIServer + kops.RoleSeparator + kops.InstanceGroupRoleScheduler,
 			FeatureFlag:    true,
 			Components:     []kops.ClusterComponent{kops.ClusterComponentKopsController},
-			ExpectedErrors: []string{"Forbidden::spec.hostedComponents"},
+			ExpectedErrors: []string{"Forbidden::spec.components"},
 		},
 		{
 			Description:    "the controller-manager taint on an API server and controller-manager group repels kops-controller",
 			Role:           kops.InstanceGroupRoleAPIServer + kops.RoleSeparator + kops.InstanceGroupRoleKubeControllerManager,
 			FeatureFlag:    true,
 			Components:     []kops.ClusterComponent{kops.ClusterComponentKopsController},
-			ExpectedErrors: []string{"Forbidden::spec.hostedComponents"},
+			ExpectedErrors: []string{"Forbidden::spec.components"},
 		},
 	}
 
@@ -2298,7 +2298,7 @@ func TestValidateHostedComponents(t *testing.T) {
 
 			ig := createMinimalInstanceGroup()
 			ig.Spec.Role = g.Role
-			ig.Spec.HostedComponents = g.Components
+			ig.Spec.Components = g.Components
 
 			errList := ValidateInstanceGroup(ig, nil, true)
 			testErrors(t, g.Description, errList, g.ExpectedErrors)

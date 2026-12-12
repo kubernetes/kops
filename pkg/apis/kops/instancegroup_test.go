@@ -474,8 +474,8 @@ func TestServedWellKnownServices(t *testing.T) {
 	for _, g := range grid {
 		t.Run(g.name, func(t *testing.T) {
 			ig := &InstanceGroup{Spec: InstanceGroupSpec{
-				Role:                    g.role,
-				ServesWellKnownServices: g.set,
+				Role:     g.role,
+				Services: g.set,
 			}}
 
 			got := ig.ServedWellKnownServices()
