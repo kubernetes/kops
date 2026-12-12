@@ -2936,6 +2936,39 @@ func TestValidateKubeletClusterDNS(t *testing.T) {
 	}
 }
 
+func TestValidateKubeletTaints(t *testing.T) {
+	grid := []struct {
+		Input          kops.KubeletConfigSpec
+		ExpectedErrors []string
+	}{
+		{
+			Input:          kops.KubeletConfigSpec{},
+			ExpectedErrors: []string{},
+		},
+		{
+			Input:          kops.KubeletConfigSpec{Taints: []string{"dedicated:NoSchedule", "dedicated=gpu:NoExecute"}},
+			ExpectedErrors: []string{},
+		},
+		{
+			Input:          kops.KubeletConfigSpec{Taints: []string{"dedicated=gpu"}},
+			ExpectedErrors: []string{"Invalid value::spec.kubelet.taints[0]"},
+		},
+		{
+			Input:          kops.KubeletConfigSpec{Taints: []string{"dedicated=gpu:NoSchedule", "dedicated"}},
+			ExpectedErrors: []string{"Invalid value::spec.kubelet.taints[1]"},
+		},
+		{
+			Input:          kops.KubeletConfigSpec{Taints: []string{"dedicated=gpu:Unknown"}},
+			ExpectedErrors: []string{"Invalid value::spec.kubelet.taints[0]"},
+		},
+	}
+
+	for _, g := range grid {
+		errs := validateKubelet(&g.Input, &kops.Cluster{}, field.NewPath("spec", "kubelet"))
+		testErrors(t, g.Input, errs, g.ExpectedErrors)
+	}
+}
+
 func TestValidateKubeletCgroupDriver(t *testing.T) {
 	grid := []struct {
 		Input          kops.KubeletConfigSpec

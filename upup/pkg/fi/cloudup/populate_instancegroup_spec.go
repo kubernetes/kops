@@ -21,7 +21,6 @@ import (
 	"strings"
 
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
-	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/klog/v2"
 
@@ -296,35 +295,7 @@ func PopulateInstanceGroupSpec(cluster *kops.Cluster, input *kops.InstanceGroup,
 		reflectutils.JSONMergeStruct(igKubeletConfig, ig.Spec.Kubelet)
 	}
 
-	{
-		if ig.IsControlPlane() {
-			// (Even though the value is empty, we still expect <Key>=<Value>:<Effect>)
-			taints.Insert(nodelabels.RoleLabelControlPlane20 + "=:" + string(v1.TaintEffectNoSchedule))
-		}
-		// One taint per role, so a group carrying several roles repels anything that does not
-		// tolerate all of them.
-		if ig.Spec.Role.HasAPIServer() {
-			// (Even though the value is empty, we still expect <Key>=<Value>:<Effect>)
-			taints.Insert(nodelabels.RoleLabelAPIServer16 + "=:" + string(v1.TaintEffectNoSchedule))
-		}
-		if ig.Spec.Role.HasEtcd() {
-			// (Even though the value is empty, we still expect <Key>=<Value>:<Effect>)
-			taints.Insert(nodelabels.RoleLabelEtcd + "=:" + string(v1.TaintEffectNoSchedule))
-		}
-		if ig.Spec.Role.HasKubeControllerManager() {
-			// (Even though the value is empty, we still expect <Key>=<Value>:<Effect>)
-			taints.Insert(nodelabels.RoleLabelKubeControllerManager + "=:" + string(v1.TaintEffectNoSchedule))
-		}
-		if ig.Spec.Role.HasScheduler() {
-			// (Even though the value is empty, we still expect <Key>=<Value>:<Effect>)
-			taints.Insert(nodelabels.RoleLabelScheduler + "=:" + string(v1.TaintEffectNoSchedule))
-		}
-		if ig.Spec.Manager == kops.InstanceManagerKarpenter {
-			// Karpenter v1 expects its nodes to register with this taint as a race guard; it removes the taint once
-			// the NodeClaim is synced. The empty value still requires the <Key>=<Value>:<Effect> form.
-			taints.Insert("karpenter.sh/unregistered=:" + string(v1.TaintEffectNoExecute))
-		}
-	}
+	taints.Insert(nodelabels.BuildMandatoryTaints(ig)...)
 
 	igKubeletConfig.Taints = taints.List()
 

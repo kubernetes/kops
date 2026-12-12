@@ -54,8 +54,8 @@ func TestTaintsApplied(t *testing.T) {
 	}{
 		{
 			version:      "1.32.0",
-			taints:       []string{"foo", "bar", "baz"},
-			expectTaints: []string{"foo", "bar", "baz", "node-role.kubernetes.io/control-plane=:NoSchedule"},
+			taints:       []string{"foo:NoSchedule", "bar=a:PreferNoSchedule", "baz:NoExecute"},
+			expectTaints: []string{"foo:NoSchedule", "bar=a:PreferNoSchedule", "baz:NoExecute", "node-role.kubernetes.io/control-plane=:NoSchedule"},
 		},
 	}
 
