@@ -85,7 +85,11 @@ func NewAWSVerifier(ctx context.Context, opt *AWSVerifierOptions) (bootstrap.Ver
 		return nil, err
 	}
 
-	partition := strings.Split(aws.ToString(identity.Arn), ":")[1]
+	arnParts := strings.Split(aws.ToString(identity.Arn), ":")
+	if len(arnParts) < 2 {
+		return nil, fmt.Errorf("unexpected caller identity ARN %q", aws.ToString(identity.Arn))
+	}
+	partition := arnParts[1]
 
 	ec2Client := ec2.NewFromConfig(config)
 
@@ -107,8 +111,10 @@ func NewAWSVerifier(ctx context.Context, opt *AWSVerifierOptions) (bootstrap.Ver
 					Timeout: 30 * time.Second,
 				}).DialContext,
 				ForceAttemptHTTP2:     true,
-				DisableKeepAlives:     true,
-				MaxIdleConnsPerHost:   -1,
+				DisableKeepAlives:     false,
+				MaxIdleConns:          100,
+				MaxIdleConnsPerHost:   10,
+				IdleConnTimeout:       90 * time.Second,
 				TLSHandshakeTimeout:   10 * time.Second,
 				ExpectContinueTimeout: 1 * time.Second,
 			},
@@ -252,6 +258,9 @@ func (a awsVerifier) verifyTokenV2(ctx context.Context, token string, body []byt
 type verifyCallerIdentityFunc func(ctx context.Context, callerIdentity *GetCallerIdentityResponse) (*bootstrap.VerifyResult, error)
 
 func (a awsVerifier) verifyCallerIdentity(ctx context.Context, callerIdentity *GetCallerIdentityResponse) (*bootstrap.VerifyResult, error) {
+	if callerIdentity == nil || len(callerIdentity.GetCallerIdentityResult) == 0 {
+		return nil, fmt.Errorf("empty GetCallerIdentityResult in STS response")
+	}
 	if callerIdentity.GetCallerIdentityResult[0].Account != a.accountId {
 		return nil, fmt.Errorf("incorrect account %s", callerIdentity.GetCallerIdentityResult[0].Account)
 	}
@@ -403,11 +412,11 @@ func (s *stsRequestValidator) getCallerIdentityV2(ctx context.Context, httpClien
 		return nil, fmt.Errorf("url not valid for STS request")
 	}
 
-	req := &http.Request{
-		URL:    reqURL,
-		Method: decoded.Method,
-		Header: decoded.SignedHeader,
+	req, err := http.NewRequestWithContext(ctx, decoded.Method, reqURL.String(), nil)
+	if err != nil {
+		return nil, fmt.Errorf("build STS request: %w", err)
 	}
+	req.Header = decoded.SignedHeader.Clone()
 	response, err := httpClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("sending STS request: %v", err)
@@ -442,11 +451,11 @@ func (s *stsRequestValidator) getCallerIdentityV1(ctx context.Context, httpClien
 	host := s.Host
 	stsURL := "https://" + host + "/"
 
-	req, err := http.NewRequest("POST", stsURL, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, stsURL, bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("build STS request: %w", err)
 	}
-	req.Header = http.Header(decoded)
+	req.Header = http.Header(decoded).Clone()
 
 	response, err := httpClient.Do(req)
 	if err != nil {

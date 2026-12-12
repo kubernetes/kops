@@ -33,16 +33,25 @@ import (
 )
 
 type HetznerVerifierOptions struct {
+	ClusterName string `json:"clusterName,omitempty"`
+}
+
+type hetznerServerGetter interface {
+	GetByID(ctx context.Context, id int64) (*hcloud.Server, *hcloud.Response, error)
 }
 
 type hetznerVerifier struct {
-	opt    HetznerVerifierOptions
-	client *hcloud.Client
+	opt     HetznerVerifierOptions
+	servers hetznerServerGetter
 }
 
 var _ bootstrap.Verifier = (*hetznerVerifier)(nil)
 
 func NewHetznerVerifier(opt *HetznerVerifierOptions) (bootstrap.Verifier, error) {
+	if opt == nil || opt.ClusterName == "" {
+		return nil, fmt.Errorf("clusterName is required")
+	}
+
 	hcloudToken := os.Getenv("HCLOUD_TOKEN")
 	if hcloudToken == "" {
 		return nil, fmt.Errorf("%s is required", "HCLOUD_TOKEN")
@@ -55,8 +64,8 @@ func NewHetznerVerifier(opt *HetznerVerifierOptions) (bootstrap.Verifier, error)
 	hcloudClient := hcloud.NewClient(opts...)
 
 	return &hetznerVerifier{
-		opt:    *opt,
-		client: hcloudClient,
+		opt:     *opt,
+		servers: &hcloudClient.Server,
 	}, nil
 }
 
@@ -70,9 +79,13 @@ func (h hetznerVerifier) VerifyToken(ctx context.Context, rawRequest *http.Reque
 	if err != nil {
 		return nil, fmt.Errorf("failed to convert server ID %q to int: %w", token, err)
 	}
-	server, _, err := h.client.Server.GetByID(ctx, serverID)
+	server, _, err := h.servers.GetByID(ctx, serverID)
 	if err != nil || server == nil {
 		return nil, fmt.Errorf("failed to get info for server %q: %w", token, err)
+	}
+
+	if h.opt.ClusterName == "" || server.Labels[TagKubernetesClusterName] != h.opt.ClusterName {
+		return nil, fmt.Errorf("server %d does not belong to cluster %q", serverID, h.opt.ClusterName)
 	}
 
 	var addrs []string

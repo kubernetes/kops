@@ -5,7 +5,7 @@ spec:
   addons:
   - id: k8s-1.16
     manifest: kops-controller.addons.k8s.io/k8s-1.16.yaml
-    manifestHash: 8e1c145798a87281f3e202537e0d41af13e50f37992e7e3ad4638aab9489125c
+    manifestHash: d85ca1bf9c7d9f16247cda99f6be3a16bb67fab3226efcf828cf69285781c733
     name: kops-controller.addons.k8s.io
     needsRollingUpdate: control-plane
     selector:

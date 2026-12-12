@@ -20,9 +20,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sync"
+	"time"
 
+	"golang.org/x/sync/singleflight"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/klog/v2"
+	"k8s.io/kops/cmd/kops-controller/pkg/metrics"
 	"k8s.io/kops/pkg/apis/kops"
 	kopsvalidation "k8s.io/kops/pkg/apis/kops/validation"
 	"k8s.io/kops/pkg/apis/nodeup"
@@ -31,6 +35,121 @@ import (
 	"k8s.io/kops/pkg/nodeidentity/clusterapi"
 )
 
+const (
+	defaultVFSCacheTTL     = 30 * time.Second
+	defaultVFSCacheMaxSize = 512
+)
+
+type cachedBytes struct {
+	data      []byte
+	expiresAt time.Time
+}
+
+// bytesTTLCache coalesces concurrent VFS reads with singleflight and caches results briefly
+// so fleet-wide bootstrap bursts do not amplify into thousands of S3/GCS calls.
+type bytesTTLCache struct {
+	name     string
+	ttl      time.Duration
+	maxItems int
+
+	mu      sync.RWMutex
+	entries map[string]cachedBytes
+	sf      singleflight.Group
+}
+
+func newBytesTTLCache(name string, ttl time.Duration, maxItems int) *bytesTTLCache {
+	if ttl <= 0 {
+		ttl = defaultVFSCacheTTL
+	}
+	if maxItems <= 0 {
+		maxItems = defaultVFSCacheMaxSize
+	}
+	return &bytesTTLCache{
+		name:     name,
+		ttl:      ttl,
+		maxItems: maxItems,
+		entries:  make(map[string]cachedBytes),
+	}
+}
+
+func (c *bytesTTLCache) GetOrLoad(ctx context.Context, key string, loader func(context.Context) ([]byte, error)) ([]byte, error) {
+	now := time.Now()
+	c.mu.RLock()
+	if entry, ok := c.entries[key]; ok && now.Before(entry.expiresAt) {
+		c.mu.RUnlock()
+		metrics.CacheLookupsTotal.WithLabelValues(c.name, "hit").Inc()
+		if entry.data == nil {
+			return nil, nil
+		}
+		out := make([]byte, len(entry.data))
+		copy(out, entry.data)
+		return out, nil
+	}
+	c.mu.RUnlock()
+	metrics.CacheLookupsTotal.WithLabelValues(c.name, "miss").Inc()
+
+	ch := c.sf.DoChan(key, func() (any, error) {
+		// Re-check inside singleflight in case another caller just populated the cache.
+		nowInner := time.Now()
+		c.mu.RLock()
+		if entry, ok := c.entries[key]; ok && nowInner.Before(entry.expiresAt) {
+			c.mu.RUnlock()
+			return entry.data, nil
+		}
+		c.mu.RUnlock()
+
+		// Use a detached timeout so one canceled caller does not abort coalesced waiters.
+		loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		defer cancel()
+
+		data, err := loader(loadCtx)
+		if err != nil {
+			return nil, err
+		}
+
+		var stored []byte
+		if data != nil {
+			stored = make([]byte, len(data))
+			copy(stored, data)
+		}
+
+		c.mu.Lock()
+		if len(c.entries) >= c.maxItems {
+			for k, v := range c.entries {
+				if nowInner.After(v.expiresAt) {
+					delete(c.entries, k)
+				}
+			}
+			if len(c.entries) >= c.maxItems {
+				clear(c.entries)
+			}
+		}
+		c.entries[key] = cachedBytes{
+			data:      stored,
+			expiresAt: time.Now().Add(c.ttl),
+		}
+		c.mu.Unlock()
+
+		return stored, nil
+	})
+
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case res := <-ch:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		data, _ := res.Val.([]byte)
+		if data == nil {
+			return nil, nil
+		}
+		out := make([]byte, len(data))
+		copy(out, data)
+		return out, nil
+	}
+}
+
 func (s *Server) getNodeConfig(ctx context.Context, req *nodeup.BootstrapRequest, identity *bootstrap.VerifyResult) (*nodeup.NodeConfig, error) {
 	log := klog.FromContext(ctx)
 
@@ -38,7 +157,13 @@ func (s *Server) getNodeConfig(ctx context.Context, req *nodeup.BootstrapRequest
 		return nil, fmt.Errorf("node identity is required")
 	}
 
-	log.Info("getting node config", "req", req, "identity", identity)
+	// Never log req directly: it carries Challenge.ChallengeSecret.
+	log.V(2).Info("getting node config",
+		"nodeName", identity.NodeName,
+		"instanceGroup", identity.InstanceGroupName,
+		"includeNodeConfig", req.IncludeNodeConfig,
+		"certsRequested", len(req.Certs),
+	)
 
 	instanceGroupName := identity.InstanceGroupName
 	if instanceGroupName == "" {
@@ -64,19 +189,18 @@ func (s *Server) getNodeConfig(ctx context.Context, req *nodeup.BootstrapRequest
 		if err != nil {
 			return nil, fmt.Errorf("error building InstanceGroup from CAPI Machine: %w", err)
 		}
-		log.Info("built InstanceGroup from CAPI Machine", "instanceGroup", instanceGroup)
+		log.V(2).Info("built InstanceGroup from CAPI Machine", "instanceGroup", instanceGroup.Name)
 		configBuilder.InstanceGroup = instanceGroup
 	} else if s.opt.Cloud == "metal" {
 		configBuilder.InstanceGroupName = instanceGroupName
 	} else {
-		// Note: For now, we're assuming there is only a single cluster, and it is ours.
-		// We therefore use the configured base path
-
 		p := s.configBase.Join("igconfig", "node", instanceGroupName, "nodeupconfig.yaml")
 
-		b, err := p.ReadFile(ctx)
+		b, err := s.nodeConfigCache.GetOrLoad(ctx, instanceGroupName, func(loadCtx context.Context) ([]byte, error) {
+			return p.ReadFile(loadCtx)
+		})
 		if err != nil {
-			return nil, fmt.Errorf("error loading NodeupConfig %q: %v", p, err)
+			return nil, fmt.Errorf("error loading NodeupConfig %q: %w", p, err)
 		}
 		nodeConfig = &nodeup.NodeConfig{}
 		nodeConfig.NodeupConfig = string(b)
@@ -101,12 +225,21 @@ func (s *Server) getNodeConfig(ctx context.Context, req *nodeup.BootstrapRequest
 		}
 		nodeConfig.NodeSecrets = make(map[string][]byte)
 		for _, id := range secretIDs {
-			secret, err := s.secretStore.FindSecret(id)
+			secretData, err := s.secretCache.GetOrLoad(ctx, id, func(_ context.Context) ([]byte, error) {
+				secret, err := s.secretStore.FindSecret(id)
+				if err != nil {
+					return nil, err
+				}
+				if secret == nil {
+					return nil, nil
+				}
+				return secret.Data, nil
+			})
 			if err != nil {
 				return nil, fmt.Errorf("error loading secret %q: %w", id, err)
 			}
-			if secret != nil && secret.Data != nil {
-				nodeConfig.NodeSecrets[id] = secret.Data
+			if secretData != nil {
+				nodeConfig.NodeSecrets[id] = secretData
 			}
 		}
 	}
@@ -130,21 +263,14 @@ func (s *Server) buildInstanceGroupFromCAPI(ctx context.Context, capiMachine *cl
 	}
 
 	ig := &kops.InstanceGroup{}
-	ig.Labels = map[string]string{
-		// kops.LabelClusterName: cluster.Name, // Should not matter
-	}
+	ig.Labels = map[string]string{}
 	ig.Name = capiDeploymentName
-
-	// "maxSize": 1, // Should not matter
-	// "minSize": 1, // Should not matter
-	// "machineType": "", // Should not matter
-	// "subnets": // Should not matter
 	ig.Spec.Zones = []string{failureDomain}
-	ig.Spec.Role = "Node" // TODO: Support other roles?
+	ig.Spec.Role = "Node"
 	// The machine image is chosen by the CAPI infrastructure provider and is not used for
 	// nodeup config generation; the placeholder avoids resolving a default from the channel.
 	ig.Spec.Image = "placeholder-image"
 
-	log.Info("built InstanceGroup from CAPI Machine", "instanceGroup", ig)
+	log.V(2).Info("built InstanceGroup from CAPI Machine", "instanceGroup", ig.Name, "zone", failureDomain)
 	return ig, nil
 }

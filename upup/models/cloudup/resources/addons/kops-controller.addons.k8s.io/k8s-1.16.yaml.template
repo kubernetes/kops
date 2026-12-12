@@ -25,7 +25,9 @@ spec:
     matchLabels:
       k8s-app: kops-controller
   updateStrategy:
-    type: OnDelete
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
   template:
     metadata:
       labels:
@@ -74,8 +76,10 @@ spec:
 {{ end }}
         - mountPath: /etc/kubernetes/kops-controller/config/
           name: kops-controller-config
+          readOnly: true
         - mountPath: /etc/kubernetes/kops-controller/pki/
           name: kops-controller-pki
+          readOnly: true
         args:
 {{ range $arg := KopsControllerArgv }}
         - "{{ $arg }}"
@@ -90,13 +94,48 @@ spec:
           value: "{{ $var.Value }}"
 {{ end }}
 {{- end }}
+        livenessProbe:
+          httpGet:
+            host: 127.0.0.1
+            path: /healthz
+            port: 4007
+          initialDelaySeconds: 15
+          periodSeconds: 20
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            host: 127.0.0.1
+            path: /readyz
+            port: 4007
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        startupProbe:
+          httpGet:
+            host: 127.0.0.1
+            path: /healthz
+            port: 4007
+          periodSeconds: 5
+          timeoutSeconds: 5
+          failureThreshold: 30
         resources:
           requests:
             cpu: 50m
             memory: 50Mi
+          limits:
+            memory: 512Mi
         securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
           runAsNonRoot: true
           runAsUser: 10011
+          capabilities:
+            drop:
+            - ALL
+          seccompProfile:
+            type: RuntimeDefault
 {{ if ContainerdSELinuxEnabled }}
           seLinuxOptions:
             type: spc_t
@@ -182,10 +221,8 @@ rules:
   - watch
   - create
 - apiGroups:
-  - ""
   - coordination.k8s.io
   resources:
-  - configmaps
   - leases
   resourceNames:
   - kops-controller-leader
@@ -199,14 +236,11 @@ rules:
 # Workaround for https://github.com/kubernetes/kubernetes/issues/80295
 # We can't restrict creation of objects by name
 - apiGroups:
-  - ""
   - coordination.k8s.io
   resources:
-  - configmaps
   - leases
   verbs:
   - create
-
 ---
 
 apiVersion: rbac.authorization.k8s.io/v1

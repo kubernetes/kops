@@ -62,6 +62,77 @@ func TestTemplateFunctionsKopsControllerConfigLinode(t *testing.T) {
 	if config.Server == nil || config.Server.Provider.Linode == nil {
 		t.Fatalf("Linode verifier configuration was not generated: %s", configJSON)
 	}
+	if config.Server.Provider.Linode.ClusterName != "linode.example.com" {
+		t.Fatalf("expected Linode verifier ClusterName %q, got %q", "linode.example.com", config.Server.Provider.Linode.ClusterName)
+	}
+}
+
+func TestTemplateFunctionsKopsControllerConfigClusterNameAllClouds(t *testing.T) {
+	cases := []struct {
+		name   string
+		spec   kops.CloudProviderSpec
+		verify func(*testing.T, *kopscontrollerconfig.Options, string)
+	}{
+		{
+			name: "hetzner",
+			spec: kops.CloudProviderSpec{Hetzner: &kops.HetznerSpec{}},
+			verify: func(t *testing.T, o *kopscontrollerconfig.Options, want string) {
+				if o.Server.Provider.Hetzner == nil || o.Server.Provider.Hetzner.ClusterName != want {
+					t.Fatalf("hetzner ClusterName mismatch: %+v", o.Server.Provider.Hetzner)
+				}
+			},
+		},
+		{
+			name: "openstack",
+			spec: kops.CloudProviderSpec{Openstack: &kops.OpenstackSpec{}},
+			verify: func(t *testing.T, o *kopscontrollerconfig.Options, want string) {
+				if o.Server.Provider.OpenStack == nil || o.Server.Provider.OpenStack.ClusterName != want {
+					t.Fatalf("openstack ClusterName mismatch: %+v", o.Server.Provider.OpenStack)
+				}
+			},
+		},
+		{
+			name: "do",
+			spec: kops.CloudProviderSpec{DO: &kops.DOSpec{}},
+			verify: func(t *testing.T, o *kopscontrollerconfig.Options, want string) {
+				if o.Server.Provider.DigitalOcean == nil || o.Server.Provider.DigitalOcean.ClusterName != want {
+					t.Fatalf("do ClusterName mismatch: %+v", o.Server.Provider.DigitalOcean)
+				}
+			},
+		},
+		{
+			name: "scaleway",
+			spec: kops.CloudProviderSpec{Scaleway: &kops.ScalewaySpec{}},
+			verify: func(t *testing.T, o *kopscontrollerconfig.Options, want string) {
+				if o.Server.Provider.Scaleway == nil || o.Server.Provider.Scaleway.ClusterName != want {
+					t.Fatalf("scaleway ClusterName mismatch: %+v", o.Server.Provider.Scaleway)
+				}
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			clusterName := tc.name + ".example.com"
+			tf := &TemplateFunctions{}
+			tf.Cluster = &kops.Cluster{
+				ObjectMeta: metav1.ObjectMeta{Name: clusterName},
+				Spec: kops.ClusterSpec{
+					CloudProvider: tc.spec,
+					KubeProxy:     &kops.KubeProxyConfig{},
+				},
+			}
+			configJSON, err := tf.KopsControllerConfig()
+			if err != nil {
+				t.Fatalf("KopsControllerConfig: %v", err)
+			}
+			cfg := &kopscontrollerconfig.Options{}
+			if err := json.Unmarshal([]byte(configJSON), cfg); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
+			tc.verify(t, cfg, clusterName)
+		})
+	}
 }
 
 func Test_TemplateFunctions_CloudControllerConfigArgv(t *testing.T) {

@@ -35,10 +35,6 @@ type sshCredentialStore struct {
 var _ fi.SSHCredentialStore = &sshCredentialStore{}
 
 func newSSHCredentialStore(clusterBasePath vfs.Path, cluster *kops.Cluster) *sshCredentialStore {
-	if cluster == nil || cluster.Name == "" {
-		klog.Fatalf("cluster / cluster.Name is required")
-	}
-
 	s := &sshCredentialStore{
 		clusterBasePath: clusterBasePath,
 		cluster:         cluster,

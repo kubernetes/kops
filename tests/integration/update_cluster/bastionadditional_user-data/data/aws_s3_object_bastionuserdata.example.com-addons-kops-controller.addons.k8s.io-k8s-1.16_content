@@ -63,19 +63,56 @@ spec:
         - name: KOPS_RUN_TOO_NEW_VERSION
           value: "1"
         image: registry.k8s.io/kops/kops-controller:1.37.0-beta.1
+        livenessProbe:
+          failureThreshold: 3
+          httpGet:
+            host: 127.0.0.1
+            path: /healthz
+            port: 4007
+          initialDelaySeconds: 15
+          periodSeconds: 20
+          timeoutSeconds: 5
         name: kops-controller
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            host: 127.0.0.1
+            path: /readyz
+            port: 4007
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          timeoutSeconds: 5
         resources:
+          limits:
+            memory: 512Mi
           requests:
             cpu: 50m
             memory: 50Mi
         securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
           runAsNonRoot: true
           runAsUser: 10011
+          seccompProfile:
+            type: RuntimeDefault
+        startupProbe:
+          failureThreshold: 30
+          httpGet:
+            host: 127.0.0.1
+            path: /healthz
+            port: 4007
+          periodSeconds: 5
+          timeoutSeconds: 5
         volumeMounts:
         - mountPath: /etc/kubernetes/kops-controller/config/
           name: kops-controller-config
+          readOnly: true
         - mountPath: /etc/kubernetes/kops-controller/pki/
           name: kops-controller-pki
+          readOnly: true
       dnsPolicy: Default
       hostNetwork: true
       nodeSelector: null
@@ -101,7 +138,9 @@ spec:
           type: Directory
         name: kops-controller-pki
   updateStrategy:
-    type: OnDelete
+    rollingUpdate:
+      maxUnavailable: 1
+    type: RollingUpdate
 
 ---
 
@@ -177,12 +216,10 @@ rules:
   - watch
   - create
 - apiGroups:
-  - ""
   - coordination.k8s.io
   resourceNames:
   - kops-controller-leader
   resources:
-  - configmaps
   - leases
   verbs:
   - get
@@ -192,10 +229,8 @@ rules:
   - update
   - delete
 - apiGroups:
-  - ""
   - coordination.k8s.io
   resources:
-  - configmaps
   - leases
   verbs:
   - create

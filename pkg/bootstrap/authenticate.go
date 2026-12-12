@@ -50,6 +50,10 @@ type VerifyResult struct {
 	// This should be sourced from e.g. the cloud, and acts as a cross-check
 	// that this is the correct instance.
 	ChallengeEndpoint string
+
+	// ReplayKey is an optional verifier-scoped token identifier that the server tracks to
+	// reject replays of completed or in-flight bootstrap requests while rolling back on error.
+	ReplayKey string
 }
 
 // Verifier verifies authentication credentials for requests.

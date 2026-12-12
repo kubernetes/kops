@@ -440,3 +440,73 @@ func TestVerifyTokenCAPI(t *testing.T) {
 		})
 	}
 }
+
+func TestVerifyTokenReplayKeyRequiresNonce(t *testing.T) {
+	fake := defaultFakeComputeAPI(t)
+	verifier := newTestVerifier(t, fake)
+
+	body := []byte("test-request-body")
+	req := httptest.NewRequest(http.MethodPost, "/bootstrap", nil)
+
+	// Legacy deterministic token (no Nonce) must stay retryable and emit empty ReplayKey.
+	legacyToken := buildAuthToken(t, fake.signingKey, body)
+	res1, err := verifier.VerifyToken(context.Background(), req, legacyToken, body)
+	if err != nil {
+		t.Fatalf("first legacy VerifyToken failed: %v", err)
+	}
+	if res1.ReplayKey != "" {
+		t.Fatalf("expected empty ReplayKey for legacy nonce-less token, got %q", res1.ReplayKey)
+	}
+	if _, err := verifier.VerifyToken(context.Background(), req, legacyToken, body); err != nil {
+		t.Fatalf("legacy same-second retry must not be rejected by verifier: %v", err)
+	}
+
+	// Token with Nonce emits a deterministic non-empty ReplayKey for server-side replay tracking.
+	reqHash := sha256.Sum256(body)
+	nonceData, err := json.Marshal(&gcetpm.AuthTokenData{
+		GCPProjectID: testProject,
+		Zone:         testZone,
+		Instance:     testInstance,
+		RequestHash:  reqHash[:],
+		Timestamp:    time.Now().Unix(),
+		Audience:     gcetpm.AudienceNodeAuthentication,
+		Nonce:        []byte("0123456789abcdef"),
+	})
+	if err != nil {
+		t.Fatalf("marshal nonce token data: %v", err)
+	}
+	digest := sha256.Sum256(nonceData)
+	sig, err := rsa.SignPKCS1v15(rand.Reader, fake.signingKey, crypto.SHA256, digest[:])
+	if err != nil {
+		t.Fatalf("sign nonce token: %v", err)
+	}
+	rawTok, _ := json.Marshal(&gcetpm.AuthToken{Data: nonceData, Signature: sig})
+	nonceToken := gcetpm.GCETPMAuthenticationTokenPrefix + base64.StdEncoding.EncodeToString(rawTok)
+
+	res2, err := verifier.VerifyToken(context.Background(), req, nonceToken, body)
+	if err != nil {
+		t.Fatalf("VerifyToken with Nonce failed: %v", err)
+	}
+	if !strings.HasPrefix(res2.ReplayKey, "gce-tpm:") {
+		t.Fatalf("expected gce-tpm ReplayKey, got %q", res2.ReplayKey)
+	}
+}
+
+func TestVerifyTokenNoNetworkInterfaces(t *testing.T) {
+	fake := defaultFakeComputeAPI(t)
+	fake.instance.NetworkInterfaces = nil
+	verifier := newTestVerifier(t, fake)
+
+	runVerify(t, verifier, fake.signingKey, "no network interface IP")
+}
+
+func TestVerifyTokenDefaultMaxTimeSkew(t *testing.T) {
+	fake := defaultFakeComputeAPI(t)
+	verifier := newTestVerifier(t, fake)
+	verifier.opt.MaxTimeSkew = 0
+
+	res := runVerify(t, verifier, fake.signingKey, "")
+	if res == nil || res.NodeName != testInstance {
+		t.Fatalf("expected valid verification with default MaxTimeSkew, got %+v", res)
+	}
+}

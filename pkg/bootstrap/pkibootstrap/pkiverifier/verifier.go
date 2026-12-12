@@ -51,7 +51,7 @@ type verifier struct {
 // NewVerifier constructs a new verifier.
 func NewVerifier(options *pkibootstrap.Options, client client.Client) (bootstrap.Verifier, error) {
 	opt := *options
-	if opt.MaxTimeSkew == 0 {
+	if opt.MaxTimeSkew <= 0 {
 		opt.MaxTimeSkew = 300
 	}
 	return &verifier{
@@ -126,6 +126,11 @@ func (v *verifier) VerifyToken(ctx context.Context, rawRequest *http.Request, au
 		return nil, fmt.Errorf("failed to verify claim signature for node")
 	}
 
+	h := sha256.New()
+	h.Write(token.Data)
+	h.Write(token.Signature)
+	result.ReplayKey = fmt.Sprintf("pki:%x", h.Sum(nil))
+
 	return result, nil
 }
 
@@ -172,10 +177,7 @@ func verifySignature(signingKey crypto.PublicKey, payload []byte, signature []by
 	attestHash := sha256.Sum256(payload)
 	switch signingKey := signingKey.(type) {
 	case *ecdsa.PublicKey:
-		klog.Infof("attestHash %x", attestHash)
-		klog.Infof("sig %x", signature)
 		return ecdsa.VerifyASN1(signingKey, attestHash[:], signature)
-
 	default:
 		klog.Warningf("key type %T not supported", signingKey)
 		return false

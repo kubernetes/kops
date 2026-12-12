@@ -908,16 +908,24 @@ func (tf *TemplateFunctions) KopsControllerConfig() (string, error) {
 			}
 
 		case kops.CloudProviderHetzner:
-			config.Server.Provider.Hetzner = &hetzner.HetznerVerifierOptions{}
+			config.Server.Provider.Hetzner = &hetzner.HetznerVerifierOptions{
+				ClusterName: tf.ClusterName(),
+			}
 
 		case kops.CloudProviderOpenstack:
-			config.Server.Provider.OpenStack = &openstack.OpenStackVerifierOptions{}
+			config.Server.Provider.OpenStack = &openstack.OpenStackVerifierOptions{
+				ClusterName: tf.ClusterName(),
+			}
 
 		case kops.CloudProviderDO:
-			config.Server.Provider.DigitalOcean = &do.DigitalOceanVerifierOptions{}
+			config.Server.Provider.DigitalOcean = &do.DigitalOceanVerifierOptions{
+				ClusterName: tf.ClusterName(),
+			}
 
 		case kops.CloudProviderScaleway:
-			config.Server.Provider.Scaleway = &scaleway.ScalewayVerifierOptions{}
+			config.Server.Provider.Scaleway = &scaleway.ScalewayVerifierOptions{
+				ClusterName: tf.ClusterName(),
+			}
 
 		case kops.CloudProviderAzure:
 			config.Server.Provider.Azure = &azure.AzureVerifierOptions{
@@ -925,8 +933,9 @@ func (tf *TemplateFunctions) KopsControllerConfig() (string, error) {
 			}
 
 		case kops.CloudProviderLinode:
-			config.Server.Provider.Linode = &linode.LinodeVerifierOptions{}
-
+			config.Server.Provider.Linode = &linode.LinodeVerifierOptions{
+				ClusterName: tf.ClusterName(),
+			}
 		case kops.CloudProviderMetal:
 			// Use crypto public/private keys for Metal
 			config.Server.PKI = &pkibootstrap.Options{}
