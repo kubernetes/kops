@@ -2233,6 +2233,13 @@ func validateNvidiaConfig(cluster *kops.Cluster, nvidia *kops.NvidiaGPUConfig, f
 	return allErrs
 }
 
+// gVisorVersionRegexp matches full gVisor release names. Shorter names, such as
+// "20261109" or "latest", are moved to newer releases, whose checksum differs.
+var gVisorVersionRegexp = regexp.MustCompile(`^[0-9]{8}\.[0-9]+$`)
+
+// gVisorMinVersion is the first gVisor release with a tarball that kOps can install.
+const gVisorMinVersion = "20260831.0"
+
 func validateGVisorConfig(config *kops.GVisorConfig, fldPath *field.Path, inClusterConfig bool) (allErrs field.ErrorList) {
 	if inClusterConfig {
 		allErrs = append(allErrs, field.Forbidden(fldPath, "gVisor can only be configured on instance groups"))
@@ -2241,6 +2248,15 @@ func validateGVisorConfig(config *kops.GVisorConfig, fldPath *field.Path, inClus
 	case "", "systrap", "kvm":
 	default:
 		allErrs = append(allErrs, field.NotSupported(fldPath.Child("platform"), config.Platform, []string{"kvm", "systrap"}))
+	}
+	if config.Version != nil {
+		if !gVisorVersionRegexp.MatchString(*config.Version) {
+			allErrs = append(allErrs, field.Invalid(fldPath.Child("version"), *config.Version,
+				"must be a full gVisor release name, such as 20261109.0"))
+		} else if *config.Version < gVisorMinVersion {
+			allErrs = append(allErrs, field.Invalid(fldPath.Child("version"), *config.Version,
+				fmt.Sprintf("unsupported legacy version; gVisor %s or newer is required", gVisorMinVersion)))
+		}
 	}
 	return allErrs
 }

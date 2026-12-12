@@ -1031,6 +1031,11 @@ spec:
                           Platform is the gVisor execution platform: "systrap" (default, works
                           everywhere including VMs) or "kvm" (bare-metal with KVM support).
                         type: string
+                      version:
+                        description: |-
+                          Version is the gVisor release to install, such as "20261109.0".
+                          Defaults to the release pinned by this version of kOps.
+                        type: string
                     type: object
                   installCriCtl:
                     description: InstallCriCtl installs crictl (default "false").
