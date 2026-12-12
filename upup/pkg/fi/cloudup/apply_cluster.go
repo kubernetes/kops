@@ -31,8 +31,8 @@ import (
 	"k8s.io/klog/v2"
 	kopsbase "k8s.io/kops"
 	"k8s.io/kops/pkg/apis/kops"
+	kopsmodel "k8s.io/kops/pkg/apis/kops/model"
 	"k8s.io/kops/pkg/apis/kops/registry"
-	"k8s.io/kops/pkg/apis/kops/util"
 	"k8s.io/kops/pkg/apis/kops/validation"
 	"k8s.io/kops/pkg/assets"
 	"k8s.io/kops/pkg/client/simple"
@@ -973,7 +973,7 @@ func (c *ApplyClusterCmd) validateKopsVersion() error {
 
 // validateKubernetesVersion ensures that kubernetes meet the version requirements / recommendations in the channel
 func (c *ApplyClusterCmd) validateKubernetesVersion() error {
-	parsed, err := util.ParseKubernetesVersion(c.Cluster.Spec.KubernetesVersion)
+	parsed, err := kopsmodel.ParseKubernetesVersion(c.Cluster.Spec.KubernetesVersion)
 	if err != nil {
 		klog.Warningf("unable to parse kubernetes version %q", c.Cluster.Spec.KubernetesVersion)
 		// Not a hard-error
@@ -988,7 +988,7 @@ func (c *ApplyClusterCmd) validateKubernetesVersion() error {
 		tooNewVersion.Minor++
 		tooNewVersion.Pre = nil
 		tooNewVersion.Build = nil
-		if util.IsKubernetesGTE(tooNewVersion.String(), *parsed) {
+		if parsed.IsGTE(tooNewVersion.String()) {
 			bypassCheck := os.Getenv("KOPS_RUN_TOO_NEW_VERSION") != ""
 
 			fmt.Printf("\n")
@@ -1009,7 +1009,7 @@ func (c *ApplyClusterCmd) validateKubernetesVersion() error {
 		}
 	}
 
-	if !util.IsKubernetesGTE(OldestSupportedKubernetesVersion, *parsed) {
+	if !parsed.IsGTE(OldestSupportedKubernetesVersion) {
 		fmt.Printf("This version of Kubernetes is no longer supported; upgrading Kubernetes is required\n")
 		fmt.Printf("\n")
 		fmt.Printf("More information: %s\n", buildPermalink("upgrade_k8s", OldestRecommendedKubernetesVersion))
@@ -1018,7 +1018,7 @@ func (c *ApplyClusterCmd) validateKubernetesVersion() error {
 		fmt.Printf("\n")
 		return fmt.Errorf("kubernetes upgrade is required")
 	}
-	if !util.IsKubernetesGTE(OldestRecommendedKubernetesVersion, *parsed) && !c.GetAssets {
+	if !parsed.IsGTE(OldestRecommendedKubernetesVersion) && !c.GetAssets {
 		fmt.Printf("\n")
 		fmt.Printf("%s\n", starline)
 		fmt.Printf("\n")
@@ -1032,8 +1032,7 @@ func (c *ApplyClusterCmd) validateKubernetesVersion() error {
 
 	}
 
-	// TODO: make util.ParseKubernetesVersion not return a pointer
-	kubernetesVersion := *parsed
+	kubernetesVersion := parsed.Version()
 
 	if c.channel == nil {
 		klog.Warning("unable to load channel, skipping kubernetes version recommendation/requirements checks")

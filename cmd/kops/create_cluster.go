@@ -36,6 +36,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/klog/v2"
+	kopsmodel "k8s.io/kops/pkg/apis/kops/model"
 	"k8s.io/kubectl/pkg/util/i18n"
 	"k8s.io/kubectl/pkg/util/templates"
 
@@ -1016,13 +1017,13 @@ func completeKubernetesVersion(cmd *cobra.Command, args []string, toComplete str
 	}
 	versions := sets.NewString()
 	for _, tag := range tags {
-		parsed, err := kopsutil.ParseKubernetesVersion(tag)
+		parsed, err := kopsmodel.ParseKubernetesVersion(tag)
 		if err != nil {
 			continue
 		}
-		if kopsutil.IsKubernetesGTE(cloudup.OldestSupportedKubernetesVersion, *parsed) &&
-			!kopsutil.IsKubernetesGTE(tooNewVersion.String(), *parsed) {
-			versions.Insert(parsed.String())
+		if parsed.IsGTE(cloudup.OldestSupportedKubernetesVersion) && parsed.IsLT(tooNewVersion.String()) {
+			// KubernetesVersion.String() returns raw version (eg v1.2.3), so using semver.String()
+			versions.Insert(parsed.Version().String())
 		}
 	}
 

@@ -54,6 +54,10 @@ func (v KubernetesVersion) String() string {
 	return v.versionString
 }
 
+func (v KubernetesVersion) Version() semver.Version {
+	return v.version
+}
+
 // IsBaseURL checks if the version string is a URL, rather than a version identifier.
 // URLs are typically used for CI builds and during development.
 func IsBaseURL(kubernetesVersion string) bool {
