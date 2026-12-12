@@ -40,6 +40,13 @@ type APILoadBalancerBuilder struct {
 
 var _ fi.CloudupModelBuilder = &APILoadBalancerBuilder{}
 
+// defaultAPILoadBalancerSSLPolicy is the security policy of the TLS listener when
+// spec.api.loadBalancer.sslPolicy is not set. It is the policy AWS recommends: it accepts
+// TLS 1.3 and TLS 1.2 with forward-secret AEAD cipher suites, and offers the hybrid
+// post-quantum key exchange groups (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024)
+// alongside the classical ones, so clients without ML-KEM support still connect.
+const defaultAPILoadBalancerSSLPolicy = "ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09"
+
 // Build is responsible for building the KubeAPI tasks for the aws model
 func (b *APILoadBalancerBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 	// Configuration where an ELB fronts the API
@@ -149,7 +156,7 @@ func (b *APILoadBalancerBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 			if lbSpec.SSLPolicy != nil {
 				listener443.SSLPolicy = *lbSpec.SSLPolicy
 			} else {
-				listener443.SSLPolicy = "ELBSecurityPolicy-2016-08" // The AWS default
+				listener443.SSLPolicy = defaultAPILoadBalancerSSLPolicy
 			}
 			nlbListeners = append(nlbListeners, listener443)
 		}

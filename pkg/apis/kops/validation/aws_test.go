@@ -761,6 +761,53 @@ func TestAPILoadBalancerClass(t *testing.T) {
 	}
 }
 
+func TestAPILoadBalancerSSLPolicy(t *testing.T) {
+	const certificate = "arn:aws-test:acm:us-test-1:000000000000:certificate/123456789012-1234-1234-1234-12345678"
+
+	tests := []struct {
+		sslCertificate string
+		sslPolicy      *string
+		expected       []string
+	}{
+		{ // the default policy is used
+			sslCertificate: certificate,
+		},
+		{ // a policy is set
+			sslCertificate: certificate,
+			sslPolicy:      new("ELBSecurityPolicy-TLS13-1-3-PQ-2025-09"),
+		},
+		{ // AWS replaces an empty policy with its own default, which never matches the empty one
+			sslCertificate: certificate,
+			sslPolicy:      new(""),
+			expected:       []string{"Required value::spec.api.loadBalancer.sslPolicy"},
+		},
+		{ // a policy needs a certificate
+			sslPolicy: new("ELBSecurityPolicy-TLS13-1-3-PQ-2025-09"),
+			expected:  []string{"Forbidden::spec.api.loadBalancer.sslPolicy"},
+		},
+	}
+
+	for _, test := range tests {
+		cluster := kops.Cluster{
+			Spec: kops.ClusterSpec{
+				API: kops.APISpec{
+					LoadBalancer: &kops.LoadBalancerAccessSpec{
+						Class:          kops.LoadBalancerClassNetwork,
+						Type:           kops.LoadBalancerTypePublic,
+						SSLCertificate: test.sslCertificate,
+						SSLPolicy:      test.sslPolicy,
+					},
+				},
+				CloudProvider: kops.CloudProviderSpec{
+					AWS: &kops.AWSSpec{},
+				},
+			},
+		}
+		errs := awsValidateCluster(&cluster, true)
+		testErrors(t, test, errs, test.expected)
+	}
+}
+
 func TestAWSAuthentication(t *testing.T) {
 	tests := []struct {
 		backendMode      string

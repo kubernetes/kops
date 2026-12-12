@@ -155,6 +155,36 @@ func (*NetworkLoadBalancerListener) RenderAWS(t *awsup.AWSAPITarget, a, e, chang
 		return fmt.Errorf("load balancer not yet created (arn not set)")
 	}
 
+	// A cleared field has the same zero value in changes as an unchanged field, so the certificate and
+	// the security policy are checked on a and e. Comparing the rest of changes as a whole keeps any
+	// other change on the replacement path.
+	otherChanges := *changes
+	otherChanges.SSLCertificateID = ""
+	otherChanges.SSLPolicy = ""
+	tlsOnly := a != nil && a.SSLCertificateID != "" && e.SSLCertificateID != "" && e.SSLPolicy != "" &&
+		otherChanges == (NetworkLoadBalancerListener{})
+	if tlsOnly {
+		// A change of only the certificate or the security policy of a TLS listener is applied in place,
+		// so that the listener is not removed from the load balancer while the change is made.
+		request := &elbv2.ModifyListenerInput{
+			ListenerArn: aws.String(a.listenerArn),
+		}
+		if changes.SSLCertificateID != "" {
+			request.Certificates = []elbv2types.Certificate{
+				{CertificateArn: aws.String(e.SSLCertificateID)},
+			}
+		}
+		if changes.SSLPolicy != "" {
+			request.SslPolicy = aws.String(e.SSLPolicy)
+		}
+
+		klog.V(2).Infof("Modifying TLS settings of listener for NLB with port %v", e.Port)
+		if _, err := t.Cloud.ELBV2().ModifyListener(ctx, request); err != nil {
+			return fmt.Errorf("modifying TLS settings of listener for NLB on port %v: %w", e.Port, err)
+		}
+		return nil
+	}
+
 	if a != nil {
 		// TODO: Can we do better here?
 		klog.Warningf("deleting ELB listener %q for required changes (%+v)", a.listenerArn, changes)
@@ -164,7 +194,7 @@ func (*NetworkLoadBalancerListener) RenderAWS(t *awsup.AWSAPITarget, a, e, chang
 			ListenerArn: &a.listenerArn,
 		})
 		if err != nil {
-			return fmt.Errorf("error deleting load balancer listener with arn=%q: %w", e.listenerArn, err)
+			return fmt.Errorf("error deleting load balancer listener with arn=%q: %w", a.listenerArn, err)
 		}
 		a = nil
 	}
