@@ -64,7 +64,6 @@ func ListResourcesGCE(gceCloud gce.GCECloud, clusterInfo resources.ClusterInfo) 
 	clusterName := clusterInfo.Name
 
 	ctx := context.TODO()
-	region := gceCloud.Region()
 	allResources := make(map[string]*resources.Resource)
 
 	d := &clusterDiscoveryGCE{
@@ -72,27 +71,11 @@ func ListResourcesGCE(gceCloud gce.GCECloud, clusterInfo resources.ClusterInfo) 
 		clusterName: clusterName,
 	}
 
-	{
-		// TODO: Only zones in api.Cluster object, if we have one?
-		gceZones, err := d.gceCloud.Compute().Zones().List(ctx, d.gceCloud.Project())
-		if err != nil {
-			return nil, fmt.Errorf("error listing zones: %v", err)
-		}
-		for _, gceZone := range gceZones {
-			u, err := gce.ParseGoogleCloudURL(gceZone.Region)
-			if err != nil {
-				return nil, err
-			}
-			if u.Name != region {
-				continue
-			}
-			d.zones = append(d.zones, gceZone.Name)
-		}
-		if len(d.zones) == 0 {
-			return nil, fmt.Errorf("unable to determine zones in region %q", region)
-		}
-		klog.Infof("Scanning zones: %v", d.zones)
+	zones, err := d.gceCloud.Zones()
+	if err != nil {
+		return nil, err
 	}
+	d.zones = zones
 
 	listFunctions := []gceListFn{
 		d.listGCEInstanceTemplates,
@@ -178,7 +161,11 @@ func (d *clusterDiscoveryGCE) listGCEInstanceTemplates() ([]*resources.Resource,
 
 		for _, ni := range t.Properties.NetworkInterfaces {
 			if ni.Subnetwork != "" {
-				resourceTracker.Blocks = append(resourceTracker.Blocks, typeSubnet+":"+gce.LastComponent(ni.Subnetwork))
+				subnetID := gce.LastComponent(ni.Subnetwork)
+				if u, err := gce.ParseGoogleCloudURL(ni.Subnetwork); err == nil && u.Region != "" {
+					subnetID = u.Region + "/" + u.Name
+				}
+				resourceTracker.Blocks = append(resourceTracker.Blocks, typeSubnet+":"+subnetID)
 			}
 		}
 
@@ -379,45 +366,46 @@ func (d *clusterDiscoveryGCE) listTargetPools() ([]*resources.Resource, error) {
 
 	ctx := context.Background()
 
-	tps, err := c.Compute().TargetPools().List(ctx, c.Project(), c.Region())
-	if err != nil {
-		return nil, fmt.Errorf("error listing TargetPools: %v", err)
-	}
-
-	for _, tp := range tps {
-		if !d.matchesClusterName(tp.Name) {
-			continue
+	for _, region := range c.Regions() {
+		tps, err := c.Compute().TargetPools().List(ctx, c.Project(), region)
+		if err != nil {
+			return nil, fmt.Errorf("error listing TargetPools in %q: %v", region, err)
 		}
 
-		resourceTracker := &resources.Resource{
-			Name:    tp.Name,
-			ID:      tp.Name,
-			Type:    typeTargetPool,
-			Deleter: deleteTargetPool,
-			Obj:     tp,
-		}
-
-		klog.V(4).Infof("Found resource: %s", tp.SelfLink)
-		resourceTrackers = append(resourceTrackers, resourceTracker)
-
-		for _, healthCheckLink := range tp.HealthChecks {
-			healthCheckName := gce.LastComponent(healthCheckLink)
-			hc, err := c.Compute().HTTPHealthChecks().Get(c.Project(), healthCheckName)
-			if err != nil {
-				return nil, fmt.Errorf("error getting HTTPHealthCheck %q: %w", healthCheckName, err)
+		for _, tp := range tps {
+			if !d.matchesClusterName(tp.Name) {
+				continue
 			}
 
-			healthCheckResource := &resources.Resource{
-				Name:    hc.Name,
-				ID:      hc.Name,
-				Type:    typeHTTPHealthcheck,
-				Deleter: deleteHTTPHealthCheck,
-				Obj:     hc,
+			resourceTracker := &resources.Resource{
+				Name:    tp.Name,
+				ID:      region + "/" + tp.Name,
+				Type:    typeTargetPool,
+				Deleter: deleteTargetPool,
+				Obj:     tp,
 			}
-			healthCheckResource.Blocked = append(healthCheckResource.Blocked, resourceTracker.Type+":"+resourceTracker.ID)
-			resourceTrackers = append(resourceTrackers, healthCheckResource)
-		}
 
+			klog.V(4).Infof("Found resource: %s", tp.SelfLink)
+			resourceTrackers = append(resourceTrackers, resourceTracker)
+
+			for _, healthCheckLink := range tp.HealthChecks {
+				healthCheckName := gce.LastComponent(healthCheckLink)
+				hc, err := c.Compute().HTTPHealthChecks().Get(c.Project(), healthCheckName)
+				if err != nil {
+					return nil, fmt.Errorf("error getting HTTPHealthCheck %q: %w", healthCheckName, err)
+				}
+
+				healthCheckResource := &resources.Resource{
+					Name:    hc.Name,
+					ID:      hc.Name,
+					Type:    typeHTTPHealthcheck,
+					Deleter: deleteHTTPHealthCheck,
+					Obj:     hc,
+				}
+				healthCheckResource.Blocked = append(healthCheckResource.Blocked, resourceTracker.Type+":"+resourceTracker.ID)
+				resourceTrackers = append(resourceTrackers, healthCheckResource)
+			}
+		}
 	}
 
 	return resourceTrackers, nil
@@ -452,38 +440,40 @@ func (d *clusterDiscoveryGCE) listForwardingRules() ([]*resources.Resource, erro
 
 	ctx := context.Background()
 
-	frs, err := c.Compute().ForwardingRules().List(ctx, c.Project(), c.Region())
-	if err != nil {
-		return nil, fmt.Errorf("error listing ForwardingRules: %v", err)
-	}
-
-	for _, fr := range frs {
-		if !d.matchesClusterName(fr.Name) {
-			continue
+	for _, region := range c.Regions() {
+		frs, err := c.Compute().ForwardingRules().List(ctx, c.Project(), region)
+		if err != nil {
+			return nil, fmt.Errorf("error listing ForwardingRules in %q: %v", region, err)
 		}
 
-		resourceTracker := &resources.Resource{
-			Name:    fr.Name,
-			ID:      fr.Name,
-			Type:    typeForwardingRule,
-			Deleter: deleteForwardingRule,
-			Obj:     fr,
-		}
+		for _, fr := range frs {
+			if !d.matchesClusterName(fr.Name) {
+				continue
+			}
 
-		if fr.Target != "" {
-			resourceTracker.Blocks = append(resourceTracker.Blocks, typeTargetPool+":"+gce.LastComponent(fr.Target))
-		}
+			resourceTracker := &resources.Resource{
+				Name:    fr.Name,
+				ID:      region + "/" + fr.Name,
+				Type:    typeForwardingRule,
+				Deleter: deleteForwardingRule,
+				Obj:     fr,
+			}
 
-		if fr.IPAddress != "" {
-			resourceTracker.Blocks = append(resourceTracker.Blocks, typeAddress+":"+gce.LastComponent(fr.IPAddress))
-		}
+			if fr.Target != "" {
+				resourceTracker.Blocks = append(resourceTracker.Blocks, typeTargetPool+":"+region+"/"+gce.LastComponent(fr.Target))
+			}
 
-		if fr.BackendService != "" {
-			resourceTracker.Blocks = append(resourceTracker.Blocks, typeBackendService+":"+gce.LastComponent(fr.BackendService))
-		}
+			if fr.IPAddress != "" {
+				resourceTracker.Blocks = append(resourceTracker.Blocks, typeAddress+":"+region+"/"+gce.LastComponent(fr.IPAddress))
+			}
 
-		klog.V(4).Infof("Found resource: %s", fr.SelfLink)
-		resourceTrackers = append(resourceTrackers, resourceTracker)
+			if fr.BackendService != "" {
+				resourceTracker.Blocks = append(resourceTracker.Blocks, typeBackendService+":"+gce.LastComponent(fr.BackendService))
+			}
+
+			klog.V(4).Infof("Found resource: %s", fr.SelfLink)
+			resourceTrackers = append(resourceTrackers, resourceTracker)
+		}
 	}
 
 	return resourceTrackers, nil
@@ -589,13 +579,13 @@ nextFirewallRule:
 
 			forwardingRuleResource := &resources.Resource{
 				Name:    forwardingRule.Name,
-				ID:      forwardingRule.Name,
+				ID:      c.Region() + "/" + forwardingRule.Name,
 				Type:    typeForwardingRule,
 				Deleter: deleteForwardingRule,
 				Obj:     forwardingRule,
 			}
 			if forwardingRule.Target != "" {
-				forwardingRuleResource.Blocks = append(forwardingRuleResource.Blocks, typeTargetPool+":"+gce.LastComponent(forwardingRule.Target))
+				forwardingRuleResource.Blocks = append(forwardingRuleResource.Blocks, typeTargetPool+":"+c.Region()+"/"+gce.LastComponent(forwardingRule.Target))
 			}
 			k8sResources = append(k8sResources, forwardingRuleResource)
 
@@ -616,7 +606,7 @@ nextFirewallRule:
 
 			targetPoolResource := &resources.Resource{
 				Name:    targetPool.Name,
-				ID:      targetPool.Name,
+				ID:      c.Region() + "/" + targetPool.Name,
 				Type:    typeTargetPool,
 				Deleter: deleteTargetPool,
 				Obj:     targetPool,
@@ -829,27 +819,29 @@ func (d *clusterDiscoveryGCE) listAddresses() ([]*resources.Resource, error) {
 
 	ctx := context.Background()
 
-	addrs, err := c.Compute().Addresses().List(ctx, c.Project(), c.Region())
-	if err != nil {
-		return nil, fmt.Errorf("error listing Addresses: %v", err)
-	}
-
-	for _, a := range addrs {
-		if !d.matchesClusterName(a.Name) {
-			klog.V(8).Infof("Skipping Address with name %q", a.Name)
-			continue
+	for _, region := range c.Regions() {
+		addrs, err := c.Compute().Addresses().List(ctx, c.Project(), region)
+		if err != nil {
+			return nil, fmt.Errorf("error listing Addresses in %q: %v", region, err)
 		}
 
-		resourceTracker := &resources.Resource{
-			Name:    a.Name,
-			ID:      a.Name,
-			Type:    typeAddress,
-			Deleter: deleteAddress,
-			Obj:     a,
-		}
+		for _, a := range addrs {
+			if !d.matchesClusterName(a.Name) {
+				klog.V(8).Infof("Skipping Address with name %q", a.Name)
+				continue
+			}
 
-		klog.V(4).Infof("Found resource: %s", a.SelfLink)
-		resourceTrackers = append(resourceTrackers, resourceTracker)
+			resourceTracker := &resources.Resource{
+				Name:    a.Name,
+				ID:      region + "/" + a.Name,
+				Type:    typeAddress,
+				Deleter: deleteAddress,
+				Obj:     a,
+			}
+
+			klog.V(4).Infof("Found resource: %s", a.SelfLink)
+			resourceTrackers = append(resourceTrackers, resourceTracker)
+		}
 	}
 
 	return resourceTrackers, nil
@@ -897,35 +889,37 @@ func (d *clusterDiscoveryGCE) listSubnets() ([]*resources.Resource, error) {
 	var resourceTrackers []*resources.Resource
 	ctx := context.Background()
 
-	subnets, err := c.Compute().Subnetworks().List(ctx, c.Project(), c.Region())
-	if err != nil {
-		return nil, fmt.Errorf("error listing subnetworks: %v", err)
-	}
-
-	for _, o := range subnets {
-		if !d.matchesClusterName(o.Name) {
-			klog.V(8).Infof("skipping Subnet with name %q", o.Name)
-			continue
+	for _, region := range c.Regions() {
+		subnets, err := c.Compute().Subnetworks().List(ctx, c.Project(), region)
+		if err != nil {
+			return nil, fmt.Errorf("error listing subnetworks in %q: %v", region, err)
 		}
 
-		if !subnetworkUrls[o.SelfLink] {
-			klog.Warningf("skipping subnetwork %q because it didn't match any instance template", o.SelfLink)
-			continue
+		for _, o := range subnets {
+			if !d.matchesClusterName(o.Name) {
+				klog.V(8).Infof("skipping Subnet with name %q", o.Name)
+				continue
+			}
+
+			if !subnetworkUrls[o.SelfLink] {
+				klog.Warningf("skipping subnetwork %q because it didn't match any instance template", o.SelfLink)
+				continue
+			}
+
+			resourceTracker := &resources.Resource{
+				Name:    o.Name,
+				ID:      region + "/" + o.Name,
+				Type:    typeSubnet,
+				Deleter: deleteSubnet,
+				Obj:     o,
+				Dumper:  DumpSubnetwork,
+			}
+
+			resourceTracker.Blocks = append(resourceTracker.Blocks, typeNetwork+":"+gce.LastComponent(o.Network))
+
+			klog.V(4).Infof("found resource: %s", o.SelfLink)
+			resourceTrackers = append(resourceTrackers, resourceTracker)
 		}
-
-		resourceTracker := &resources.Resource{
-			Name:    o.Name,
-			ID:      o.Name,
-			Type:    typeSubnet,
-			Deleter: deleteSubnet,
-			Obj:     o,
-			Dumper:  DumpSubnetwork,
-		}
-
-		resourceTracker.Blocks = append(resourceTracker.Blocks, typeNetwork+":"+gce.LastComponent(o.Network))
-
-		klog.V(4).Infof("found resource: %s", o.SelfLink)
-		resourceTrackers = append(resourceTrackers, resourceTracker)
 	}
 
 	return resourceTrackers, nil
@@ -959,27 +953,29 @@ func (d *clusterDiscoveryGCE) listRouters() ([]*resources.Resource, error) {
 	var resourceTrackers []*resources.Resource
 	ctx := context.Background()
 
-	routers, err := c.Compute().Routers().List(ctx, c.Project(), c.Region())
-	if err != nil {
-		return nil, fmt.Errorf("error listing routers: %v", err)
-	}
-
-	for _, o := range routers {
-		if !d.matchesClusterName(o.Name) {
-			klog.V(8).Infof("skipping Router with name %q", o.Name)
-			continue
+	for _, region := range c.Regions() {
+		routers, err := c.Compute().Routers().List(ctx, c.Project(), region)
+		if err != nil {
+			return nil, fmt.Errorf("error listing routers in %q: %v", region, err)
 		}
 
-		resourceTracker := &resources.Resource{
-			Name:    o.Name,
-			ID:      o.Name,
-			Type:    typeRouter,
-			Deleter: deleteRouter,
-			Obj:     o,
-		}
+		for _, o := range routers {
+			if !d.matchesClusterName(o.Name) {
+				klog.V(8).Infof("skipping Router with name %q", o.Name)
+				continue
+			}
 
-		klog.V(4).Infof("found resource: %s", o.SelfLink)
-		resourceTrackers = append(resourceTrackers, resourceTracker)
+			resourceTracker := &resources.Resource{
+				Name:    o.Name,
+				ID:      region + "/" + o.Name,
+				Type:    typeRouter,
+				Deleter: deleteRouter,
+				Obj:     o,
+			}
+
+			klog.V(4).Infof("found resource: %s", o.SelfLink)
+			resourceTrackers = append(resourceTrackers, resourceTracker)
+		}
 	}
 
 	return resourceTrackers, nil

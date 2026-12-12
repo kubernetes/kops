@@ -25,6 +25,7 @@ import (
 	compute "google.golang.org/api/compute/v1"
 	gcemock "k8s.io/kops/cloudmock/gce"
 	"k8s.io/kops/pkg/resources"
+	gceup "k8s.io/kops/upup/pkg/fi/cloudup/gce"
 )
 
 func TestNameMatch(t *testing.T) {
@@ -255,9 +256,9 @@ func TestListFirewallRulesLoadBalancer(t *testing.T) {
 	want := []string{
 		"FirewallRule:k8s-" + lbName + "-http-hc",
 		"FirewallRule:k8s-fw-" + lbName,
-		"ForwardingRule:" + lbName,
+		"ForwardingRule:" + region + "/" + lbName,
 		"HTTP HealthCheck:" + lbName,
-		"TargetPool:" + lbName,
+		"TargetPool:" + region + "/" + lbName,
 	}
 	sort.Strings(want)
 	if got := trackerKeys(trackers); !reflect.DeepEqual(got, want) {
@@ -335,5 +336,79 @@ func TestListRoutesBlockedOnInstanceGroupManagers(t *testing.T) {
 	sort.Strings(got)
 	if !reflect.DeepEqual(got, wantBlocked) {
 		t.Errorf("route Blocked got %v, want %v", got, wantBlocked)
+	}
+}
+
+func TestListSubnetsAndRoutersMultiRegion(t *testing.T) {
+	const (
+		project     = "testproject"
+		clusterName = "cluster.example.com"
+	)
+
+	base := gcemock.InstallMockGCECloud("us-central1", project)
+	c := base.WithRegions([]string{"us-central1", "us-east1"})
+
+	clusterLabel := gceup.LabelForCluster(clusterName)
+	for _, r := range []string{"us-central1", "us-east1", "us-east4"} {
+		// Reuse the same regional name across regions to verify IDs do not collide.
+		subnetworkURL := "https://www.googleapis.com/compute/v1/projects/" + project + "/regions/" + r + "/subnetworks/nodes-cluster-example-com"
+		_, err := c.Compute().Subnetworks().Insert(project, r, &compute.Subnetwork{
+			Name:     "nodes-cluster-example-com",
+			SelfLink: subnetworkURL,
+		})
+		if err != nil {
+			t.Fatalf("insert subnet in %s: %v", r, err)
+		}
+		_, err = c.Compute().InstanceTemplates().Insert(project, &compute.InstanceTemplate{
+			Name: "nodes-" + r + "-cluster-example-com",
+			Properties: &compute.InstanceProperties{
+				Labels: map[string]string{clusterLabel.Key: clusterLabel.Value},
+				Metadata: &compute.Metadata{
+					Items: []*compute.MetadataItems{
+						{Key: "cluster-name", Value: new(clusterName)},
+					},
+				},
+				NetworkInterfaces: []*compute.NetworkInterface{{Subnetwork: subnetworkURL}},
+			},
+		})
+		if err != nil {
+			t.Fatalf("insert instance template in %s: %v", r, err)
+		}
+		_, err = c.Compute().Routers().Insert(project, r, &compute.Router{
+			Name:     "nat-cluster-example-com",
+			SelfLink: "https://www.googleapis.com/compute/v1/projects/" + project + "/regions/" + r + "/routers/nat-cluster-example-com",
+		})
+		if err != nil {
+			t.Fatalf("insert router in %s: %v", r, err)
+		}
+	}
+
+	d := &clusterDiscoveryGCE{
+		gceCloud:    c,
+		clusterName: clusterName,
+	}
+
+	subnets, err := d.listSubnets()
+	if err != nil {
+		t.Fatalf("listSubnets() error = %v", err)
+	}
+	wantSubnets := []string{
+		"Subnet:us-central1/nodes-cluster-example-com",
+		"Subnet:us-east1/nodes-cluster-example-com",
+	}
+	if got := trackerKeys(subnets); !reflect.DeepEqual(got, wantSubnets) {
+		t.Errorf("listSubnets() = %v, want %v", got, wantSubnets)
+	}
+
+	routers, err := d.listRouters()
+	if err != nil {
+		t.Fatalf("listRouters() error = %v", err)
+	}
+	wantRouters := []string{
+		"Router:us-central1/nat-cluster-example-com",
+		"Router:us-east1/nat-cluster-example-com",
+	}
+	if got := trackerKeys(routers); !reflect.DeepEqual(got, wantRouters) {
+		t.Errorf("listRouters() = %v, want %v", got, wantRouters)
 	}
 }
