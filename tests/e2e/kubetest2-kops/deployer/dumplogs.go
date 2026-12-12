@@ -25,6 +25,7 @@ import (
 
 	"k8s.io/klog/v2"
 	"k8s.io/kops/pkg/resources"
+	"k8s.io/kops/tests/e2e/pkg/bootmetrics"
 	"sigs.k8s.io/kubetest2/pkg/exec"
 	"sigs.k8s.io/yaml"
 )
@@ -71,6 +72,12 @@ func (d *deployer) DumpClusterLogs() error {
 	if err := d.dumpClusterManifest(); err != nil {
 		klog.Warningf("cluster manifest dump failed: %v", err)
 		dumpErr = errors.Join(dumpErr, err)
+	}
+
+	if report, err := bootmetrics.AnalyzeAndWrite(d.ArtifactsDir); err != nil {
+		klog.Warningf("boot metrics extraction failed: %v", err)
+	} else if len(report.Nodes) > 0 {
+		klog.Infof("Boot metrics summary:\n%s", bootmetrics.FormatTable(report))
 	}
 
 	return dumpErr
