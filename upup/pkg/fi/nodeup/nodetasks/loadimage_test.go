@@ -19,11 +19,19 @@ package nodetasks
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"k8s.io/kops/upup/pkg/fi"
+	"k8s.io/kops/upup/pkg/fi/nodeup/local"
 )
 
 func TestLoadImageTask_Deps(t *testing.T) {
@@ -81,5 +89,63 @@ func TestMaybeGzipReaderPassesThroughUncompressed(t *testing.T) {
 	}
 	if !bytes.Equal(got2, body) {
 		t.Fatalf("maybeGzipReader(gzip) body = %q, expected %q", got2, body)
+	}
+}
+
+// fakeCtr stands in for a containerd that is still starting: "ctr version" fails twice before
+// it succeeds. It records every invocation in $CTR_DIR/calls.
+const fakeCtr = `#!/bin/sh
+echo "$*" >> "$CTR_DIR/calls"
+case "$1" in
+version)
+	echo probe >> "$CTR_DIR/probes"
+	[ "$(wc -l < "$CTR_DIR/probes")" -ge 3 ]
+	;;
+*)
+	cat > /dev/null
+	;;
+esac
+`
+
+func TestLoadImageTask_WaitsForContainerd(t *testing.T) {
+	ctrDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(ctrDir, "ctr"), []byte(fakeCtr), 0o755); err != nil { //nolint:gosec // The fake ctr must be executable.
+		t.Fatalf("writing fake ctr: %v", err)
+	}
+	t.Setenv("CTR_DIR", ctrDir)
+	t.Setenv("PATH", ctrDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	image := []byte("image archive")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls, err := os.OpenFile(filepath.Join(ctrDir, "calls"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		if err != nil {
+			t.Errorf("recording download: %v", err)
+			return
+		}
+		defer calls.Close()
+		if _, err := calls.WriteString("download\n"); err != nil {
+			t.Errorf("recording download: %v", err)
+		}
+		_, _ = w.Write(image)
+	}))
+	defer server.Close()
+
+	hash := sha256.Sum256(image)
+	task := &LoadImageTask{
+		Sources: []string{server.URL + "/image.tar"},
+		Hash:    hex.EncodeToString(hash[:]),
+	}
+	target := &local.LocalTarget{CacheDir: t.TempDir()}
+	if err := task.RenderLocal(target, nil, task, task); err != nil {
+		t.Fatalf("RenderLocal() error = %v", err)
+	}
+
+	calls, err := os.ReadFile(filepath.Join(ctrDir, "calls"))
+	if err != nil {
+		t.Fatalf("reading calls: %v", err)
+	}
+	expected := []string{"download", "version", "version", "version", "--namespace k8s.io images import -"}
+	if actual := strings.Split(strings.TrimSpace(string(calls)), "\n"); !reflect.DeepEqual(actual, expected) {
+		t.Fatalf("unexpected calls.  expected=%q, actual=%q", expected, actual)
 	}
 }
