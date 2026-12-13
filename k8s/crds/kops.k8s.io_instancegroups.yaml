@@ -366,6 +366,21 @@ spec:
                       type: array
                   type: object
                 type: array
+              gce:
+                description: GCE specifies GCE-specific options for instances in this
+                  instance group (GCE only).
+                properties:
+                  nicType:
+                    description: |-
+                      NicType specifies the network interface type for GCE instances.
+                      Valid values: 'GVNIC', 'IDPF', 'VIRTIO_NET'.
+                    type: string
+                  totalEgressBandwidthTier:
+                    description: |-
+                      TotalEgressBandwidthTier specifies the per-VM egress bandwidth tier for GCE instances.
+                      Valid values: 'DEFAULT', 'TIER_1'.
+                    type: string
+                type: object
               gcpProvisioningModel:
                 description: |-
                   GCPProvisioningModel: Specifies the provisioning model of the GCP instance.

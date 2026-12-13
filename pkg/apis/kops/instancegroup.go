@@ -360,6 +360,8 @@ type InstanceGroupSpec struct {
 	GCPProvisioningModel *string `json:"gcpProvisioningModel,omitempty"`
 	// NestedVirtualization enables nested virtualization on instances in this instance group (GCE only).
 	NestedVirtualization *bool `json:"nestedVirtualization,omitempty"`
+	// GCE specifies GCE-specific options for instances in this instance group (GCE only).
+	GCE *GCEInstanceGroupSpec `json:"gce,omitempty"`
 }
 
 const (
@@ -695,4 +697,14 @@ type LoadBalancerSpec struct {
 type AcceleratorConfig struct {
 	AcceleratorCount int64  `json:"acceleratorCount,omitempty"`
 	AcceleratorType  string `json:"acceleratorType,omitempty"`
+}
+
+// GCEInstanceGroupSpec configures GCE-specific options for an InstanceGroup.
+type GCEInstanceGroupSpec struct {
+	// NicType specifies the network interface type for GCE instances.
+	// Valid values: 'GVNIC', 'IDPF', 'VIRTIO_NET'.
+	NicType *string `json:"nicType,omitempty"`
+	// TotalEgressBandwidthTier specifies the per-VM egress bandwidth tier for GCE instances.
+	// Valid values: 'DEFAULT', 'TIER_1'.
+	TotalEgressBandwidthTier *string `json:"totalEgressBandwidthTier,omitempty"`
 }
