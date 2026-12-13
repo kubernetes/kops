@@ -17,14 +17,12 @@ limitations under the License.
 package pkibootstrap
 
 import (
-	"bytes"
 	"crypto"
+	"crypto/mldsa"
 	cryptorand "crypto/rand"
 	"crypto/sha256"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"os"
 	"time"
@@ -36,7 +34,6 @@ import (
 
 type pkiAuthenticator struct {
 	signer   crypto.Signer
-	keyID    string
 	hostname string
 }
 
@@ -44,9 +41,6 @@ type pkiAuthenticator struct {
 type AuthTokenData struct {
 	// Instance is the name/id of the instance we are claiming
 	Instance string `json:"instance,omitempty"`
-
-	// KeyID is the identifier of the public key we are signing with, if we're using a fixed key.
-	KeyID string `json:"keyID,omitempty"`
 
 	// RequestHash is the hash of the request
 	RequestHash []byte `json:"requestHash,omitempty"`
@@ -61,26 +55,7 @@ type AuthTokenData struct {
 var _ bootstrap.Authenticator = &pkiAuthenticator{}
 
 func NewAuthenticator(hostname string, signer crypto.Signer) (bootstrap.Authenticator, error) {
-	keyID, err := computeKeyID(signer)
-	if err != nil {
-		return nil, err
-	}
-
-	return &pkiAuthenticator{hostname: hostname, signer: signer, keyID: keyID}, nil
-}
-
-func computeKeyID(signer crypto.Signer) (string, error) {
-	publicKey := signer.Public()
-	pkData, err := x509.MarshalPKIXPublicKey(publicKey)
-	if err != nil {
-		return "", fmt.Errorf("error converting public key to x509: %w", err)
-	}
-
-	var b bytes.Buffer
-	if err := pem.Encode(&b, &pem.Block{Type: "PUBLIC KEY", Bytes: pkData}); err != nil {
-		return "", fmt.Errorf("error encoding public key: %w", err)
-	}
-	return b.String(), nil
+	return &pkiAuthenticator{hostname: hostname, signer: signer}, nil
 }
 
 func NewAuthenticatorFromFile(p string) (bootstrap.Authenticator, error) {
@@ -109,7 +84,6 @@ func (a *pkiAuthenticator) CreateToken(body []byte) (string, error) {
 		Audience:    AudienceNodeAuthentication,
 		RequestHash: requestHash[:],
 
-		KeyID:    a.keyID,
 		Instance: a.hostname,
 	}
 
@@ -138,9 +112,19 @@ func (a *pkiAuthenticator) CreateToken(body []byte) (string, error) {
 func (a *pkiAuthenticator) sign(payload []byte) ([]byte, error) {
 	beforeSign := time.Now()
 
-	digest := sha256.Sum256(payload)
-
-	signature, err := a.signer.Sign(cryptorand.Reader, digest[:], crypto.SHA256)
+	var signature []byte
+	var err error
+	switch a.signer.Public().(type) {
+	case *mldsa.PublicKey:
+		// ML-DSA hashes the message internally and does not accept a SHA-256 digest.
+		// The context ties the signature to node bootstrap.
+		signature, err = a.signer.Sign(cryptorand.Reader, payload, &mldsa.Options{Context: AudienceNodeAuthentication})
+	default:
+		// The digest is SHA-256 on every curve, so that the signature verifies on any
+		// kops-controller version.
+		digest := sha256.Sum256(payload)
+		signature, err = a.signer.Sign(cryptorand.Reader, digest[:], crypto.SHA256)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to sign data: %w", err)
 	}

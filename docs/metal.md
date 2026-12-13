@@ -129,6 +129,26 @@ If it doesn't work, first check the kops-configuration log:
 And then if that looks OK (ends in "success"), check the kubelet log:
 `ssh root@127.0.0.1 -p 2222 journalctl -u kubelet`.
 
+### The host key
+
+`kops toolbox enroll` creates an ECDSA P-384 key pair on the host, in
+`/etc/kubernetes/kops/pki/machine/`. The `Host` object records the public key:
+`kops toolbox enroll` creates the object when it enrolls a worker node, and
+prints it with `--build-host`. On a cluster created with `--cloud=metal`, nodeup
+signs its bootstrap request with the private key, and kops-controller verifies
+the signature with the recorded public key.
+
+A key pair that exists in that directory is used as it is. If only
+`private.pem` exists, `kops toolbox enroll` derives `public.pem` from it.
+kops-controller accepts ECDSA keys on the P-256, P-384 and P-521 curves, and
+ML-DSA keys. An ML-DSA private key must be in the seed-only format, which needs
+OpenSSL 3.5 or later on the machine that creates it:
+
+```
+openssl genpkey -algorithm ML-DSA-65 -provparam ml-dsa.output_formats=seed-only -out private.pem
+openssl pkey -in private.pem -pubout -out public.pem
+```
+
 ### The state of the node
 
 You should observe that the node is running, and pods are scheduled to the node.

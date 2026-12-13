@@ -24,6 +24,8 @@ import (
 	"context"
 	"crypto"
 	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -103,8 +105,8 @@ func (v *verifier) parseTokenData(tokenPrefix string, authToken string, body []b
 }
 
 // Can generate keys with
-// openssl ecparam -name prime256v1 -genkey -noout -out ec-priv-key.pem
-// openssl ec -in ec-priv-key.pem -pubout > ec-pub-key.pem
+// openssl ecparam -name secp384r1 -genkey -noout -out ec-priv-key.pem
+// openssl pkey -in ec-priv-key.pem -pubout > ec-pub-key.pem
 // Note that golang doesn't support secp256k1: https://groups.google.com/g/golang-nuts/c/Mbkug5t3ZYA
 
 func (v *verifier) VerifyToken(ctx context.Context, rawRequest *http.Request, authToken string, body []byte) (*bootstrap.VerifyResult, error) {
@@ -168,13 +170,27 @@ func (v *verifier) getSigningKey(ctx context.Context, tokenData *pkibootstrap.Au
 	return result, pubKey.Key, nil
 }
 
+// verifySignature reports whether signature is a valid signature of payload by signingKey.
+// The key comes from a Host object, which can be created by other means than `kops toolbox enroll`,
+// so the accepted key types and curves are enforced here, at the point of use.
 func verifySignature(signingKey crypto.PublicKey, payload []byte, signature []byte) bool {
-	attestHash := sha256.Sum256(payload)
 	switch signingKey := signingKey.(type) {
 	case *ecdsa.PublicKey:
+		switch signingKey.Curve {
+		case elliptic.P256(), elliptic.P384(), elliptic.P521():
+		default:
+			klog.Warningf("ECDSA curve %s not supported", signingKey.Curve.Params().Name)
+			return false
+		}
+		attestHash := sha256.Sum256(payload)
 		klog.Infof("attestHash %x", attestHash)
 		klog.Infof("sig %x", signature)
 		return ecdsa.VerifyASN1(signingKey, attestHash[:], signature)
+
+	case *mldsa.PublicKey:
+		// ML-DSA hashes the message internally, so the signature is over the payload itself.
+		// The context ties the signature to node bootstrap.
+		return mldsa.Verify(signingKey, payload, signature, &mldsa.Options{Context: pkibootstrap.AudienceNodeAuthentication}) == nil
 
 	default:
 		klog.Warningf("key type %T not supported", signingKey)
