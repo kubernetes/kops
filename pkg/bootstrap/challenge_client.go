@@ -25,8 +25,10 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"k8s.io/kops/pkg/apis/nodeup"
@@ -35,44 +37,109 @@ import (
 	"k8s.io/kops/upup/pkg/fi"
 )
 
+const (
+	defaultChallengeTimeout = 10 * time.Second
+	clientCertValidity      = 1 * time.Hour
+	clientCertRotateBefore  = clientCertValidity / 2
+)
+
 type ChallengeClient struct {
-	keystore pki.Keystore
+	keystore         pki.Keystore
+	ChallengeTimeout time.Duration
+
+	mu    sync.RWMutex
+	certs map[string]*tls.Certificate
+	sf    singleflight.Group
+	now   func() time.Time
 }
 
 func NewChallengeClient(keystore pki.Keystore) (*ChallengeClient, error) {
 	return &ChallengeClient{
-		keystore: keystore,
+		keystore:         keystore,
+		ChallengeTimeout: defaultChallengeTimeout,
+		certs:            make(map[string]*tls.Certificate),
+		now:              time.Now,
 	}, nil
 }
 
-// getClientCertificate issues the client certificate to present to the challenge server.
-// The certificate is used for a single challenge and never stored, so it gets an
-// ECDSA P-384 key: generating one is fast enough to do on every bootstrap request.
+func (c *ChallengeClient) currentTime() time.Time {
+	if c.now != nil {
+		return c.now()
+	}
+	return time.Now()
+}
+
+func (c *ChallengeClient) certNeedsRotation(cert *tls.Certificate) bool {
+	if cert == nil || cert.Leaf == nil {
+		return true
+	}
+	return cert.Leaf.NotAfter.Sub(c.currentTime()) <= clientCertRotateBefore
+}
+
+// getClientCertificate issues and caches the ECDSA P-384 client certificate to
+// present to the challenge server, rotating it before half its validity elapses.
 func (c *ChallengeClient) getClientCertificate(ctx context.Context, clusterName string) (*tls.Certificate, error) {
-	subject := challengeKopsControllerSubject(clusterName)
+	c.mu.RLock()
+	cached := c.certs[clusterName]
+	c.mu.RUnlock()
 
-	key, err := ecdsa.GenerateKey(elliptic.P384(), cryptorand.Reader)
+	if !c.certNeedsRotation(cached) {
+		return cached, nil
+	}
+
+	v, err, _ := c.sf.Do(clusterName, func() (any, error) {
+		c.mu.RLock()
+		cached := c.certs[clusterName]
+		c.mu.RUnlock()
+		if !c.certNeedsRotation(cached) {
+			return cached, nil
+		}
+
+		key, err := ecdsa.GenerateKey(elliptic.P384(), cryptorand.Reader)
+		if err != nil {
+			return nil, fmt.Errorf("error generating private key: %w", err)
+		}
+
+		subject := challengeKopsControllerSubject(clusterName)
+		certificate, _, _, err := pki.IssueCert(ctx, &pki.IssueCertRequest{
+			Validity:   clientCertValidity,
+			Signer:     fi.CertificateIDCA,
+			Type:       "client",
+			Subject:    subject,
+			PrivateKey: &pki.PrivateKey{Key: key},
+		}, c.keystore)
+		if err != nil {
+			return nil, fmt.Errorf("error creating certificate: %w", err)
+		}
+
+		clientCertificate := &tls.Certificate{
+			PrivateKey:  key,
+			Certificate: [][]byte{certificate.Certificate.Raw},
+			Leaf:        certificate.Certificate,
+		}
+
+		c.mu.Lock()
+		if c.certs == nil {
+			c.certs = make(map[string]*tls.Certificate)
+		}
+		c.certs[clusterName] = clientCertificate
+		c.mu.Unlock()
+
+		return clientCertificate, nil
+	})
 	if err != nil {
-		return nil, fmt.Errorf("error generating private key: %w", err)
+		return nil, err
 	}
+	return v.(*tls.Certificate), nil
+}
 
-	certificate, _, _, err := pki.IssueCert(ctx, &pki.IssueCertRequest{
-		Validity:   1 * time.Hour,
-		Signer:     fi.CertificateIDCA,
-		Type:       "client",
-		Subject:    subject,
-		PrivateKey: &pki.PrivateKey{Key: key},
-	}, c.keystore)
-	if err != nil {
-		return nil, fmt.Errorf("error creating certificate: %w", err)
+func buildChallengeTLSConfig(clusterName string, serverCAs *x509.CertPool, clientCertificate *tls.Certificate) *tls.Config {
+	return &tls.Config{
+		MinVersion:   tls.VersionTLS12,
+		RootCAs:      serverCAs,
+		Certificates: []tls.Certificate{*clientCertificate},
+		ServerName:   challengeServerHostName(clusterName),
 	}
-
-	clientCertificate := &tls.Certificate{
-		PrivateKey:  key,
-		Certificate: [][]byte{certificate.Certificate.Raw},
-		Leaf:        certificate.Certificate,
-	}
-	return clientCertificate, nil
 }
 
 func (c *ChallengeClient) DoCallbackChallenge(ctx context.Context, clusterName string, targetEndpoint string, bootstrapRequest *nodeup.BootstrapRequest) error {
@@ -104,12 +171,7 @@ func (c *ChallengeClient) DoCallbackChallenge(ctx context.Context, clusterName s
 		return fmt.Errorf("error loading certificate pool")
 	}
 
-	serverName := challengeServerHostName(clusterName)
-	tlsConfig := &tls.Config{
-		RootCAs:      serverCAs,
-		Certificates: []tls.Certificate{*clientCertificate},
-		ServerName:   serverName,
-	}
+	tlsConfig := buildChallengeTLSConfig(clusterName, serverCAs, clientCertificate)
 
 	kospControllerNonce := randomBytes(16)
 	req := &pb.ChallengeRequest{
@@ -119,16 +181,23 @@ func (c *ChallengeClient) DoCallbackChallenge(ctx context.Context, clusterName s
 
 	expectedChallengeResponse := buildChallengeResponse(challenge.ChallengeSecret, kospControllerNonce)
 
+	timeout := c.ChallengeTimeout
+	if timeout <= 0 {
+		timeout = defaultChallengeTimeout
+	}
+	challengeCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
 	var opts []grpc.DialOption
 	opts = append(opts, grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)))
-	conn, err := grpc.DialContext(ctx, targetEndpoint, opts...)
+	conn, err := grpc.DialContext(challengeCtx, targetEndpoint, opts...)
 	if err != nil {
 		return fmt.Errorf("error dialing target %q: %w", targetEndpoint, err)
 	}
 	defer conn.Close()
 	client := pb.NewCallbackServiceClient(conn)
 
-	response, err := client.Challenge(ctx, req)
+	response, err := client.Challenge(challengeCtx, req)
 	if err != nil {
 		return fmt.Errorf("error from callback challenge: %w", err)
 	}

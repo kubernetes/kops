@@ -718,7 +718,7 @@ func getRegion(ctx context.Context, bootConfig *nodeup.BootConfig) (string, erro
 // before giving up. It has to cover a control plane that is still coming up.
 const bootstrapTimeout = 45 * time.Minute
 
-// bootstrapRetryInterval is the period of the ticker that starts each pass over the servers.
+// bootstrapRetryInterval is the base interval between passes over the servers.
 // It paces failures that return without a backoff, e.g. a DNS record holding the placeholder IP.
 const bootstrapRetryInterval = 10 * time.Second
 
@@ -813,10 +813,12 @@ func getNodeConfigFromServers(ctx context.Context, bootConfig *nodeup.BootConfig
 	// through the list, rather than spending the whole budget on whichever happens to sort first.
 	client.Backoff = kopscontrollerclient.PerServerBackoff
 
-	var response *nodeup.BootstrapResponse
 	var merr error
-	// A pass that outlasts the interval is followed by the next one without a further wait.
-	err := wait.PollUntilContextTimeout(ctx, bootstrapRetryInterval, bootstrapTimeout, true, func(context.Context) (bool, error) {
+	timeoutCtx, cancel := context.WithTimeout(ctx, bootstrapTimeout)
+	defer cancel()
+
+	for {
+		passStart := time.Now()
 		merr = nil
 		for _, server := range bootConfig.ConfigServer.Servers {
 			u, err := url.Parse(server)
@@ -836,23 +838,36 @@ func getNodeConfigFromServers(ctx context.Context, bootConfig *nodeup.BootConfig
 			}
 
 			var resp nodeup.BootstrapResponse
-			// Use the caller's context, not the poll's, so the timeout does not cut a pass short.
+			// Use the caller's context, not timeoutCtx, so the timeout does not cut a pass short.
 			err = client.Query(ctx, &request, &resp)
 			if err != nil {
 				merr = multierr.Append(merr, err)
 				continue
 			}
-			response = &resp
-			return true, nil
+			return &resp, nil
 		}
 
 		klog.Warningf("no kops-controller server responded, retrying all %d servers: %v", len(bootConfig.ConfigServer.Servers), merr)
-		return false, nil
-	})
-	if err != nil {
-		return nil, multierr.Append(merr, err)
+
+		if err := timeoutCtx.Err(); err != nil {
+			return nil, multierr.Append(merr, err)
+		}
+
+		// Jitter the outer retry pause so nodes do not stay phase-locked across servers during outages.
+		// A pass that outlasts the jittered interval is followed by the next one without a further wait.
+		sleepDuration := wait.Jitter(bootstrapRetryInterval, 0.5) - time.Since(passStart)
+		if sleepDuration <= 0 {
+			continue
+		}
+
+		timer := time.NewTimer(sleepDuration)
+		select {
+		case <-timeoutCtx.Done():
+			timer.Stop()
+			return nil, multierr.Append(merr, timeoutCtx.Err())
+		case <-timer.C:
+		}
 	}
-	return response, nil
 }
 
 func getAWSConfigurationMode(ctx context.Context, c *model.NodeupModelContext) (string, error) {

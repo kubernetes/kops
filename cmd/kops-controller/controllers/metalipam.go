@@ -29,15 +29,29 @@ import (
 	kopsapi "k8s.io/kops/pkg/apis/kops/v1alpha2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
-// NewMetalIPAMReconciler is the constructor for a MetalIPAMReconciler
-func NewMetalIPAMReconciler(ctx context.Context, mgr manager.Manager) (*MetalIPAMReconciler, error) {
+const metalHostNamespace = "kops-system"
+
+// NewMetalIPAMReconciler is the constructor for a MetalIPAMReconciler.
+func NewMetalIPAMReconciler(ctx context.Context, mgr manager.Manager, opts ...ReconcilerOptions) (*MetalIPAMReconciler, error) {
 	klog.Info("starting metal ipam controller")
+	var opt ReconcilerOptions
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
+	opt = opt.withDefaults()
+
 	r := &MetalIPAMReconciler{
-		client: mgr.GetClient(),
-		log:    ctrl.Log.WithName("controllers").WithName("metal_ipam"),
+		client:  mgr.GetClient(),
+		log:     ctrl.Log.WithName("controllers").WithName("metal_ipam"),
+		options: opt,
 	}
 
 	coreClient, err := corev1client.NewForConfig(mgr.GetConfig())
@@ -49,58 +63,59 @@ func NewMetalIPAMReconciler(ctx context.Context, mgr manager.Manager) (*MetalIPA
 	return r, nil
 }
 
-// MetalIPAMReconciler observes Node objects, assigning their `PodCIDRs` from the instance's `ExternalIpv6`.
+// MetalIPAMReconciler observes Node and Host objects, assigning Node.Spec.PodCIDRs from the matching Host record.
 type MetalIPAMReconciler struct {
-	// client is the controller-runtime client
-	client client.Client
-
-	// log is a logr
-	log logr.Logger
-
-	// coreV1Client is a client-go client for patching nodes
-	coreV1Client *corev1client.CoreV1Client
+	client       client.Client
+	log          logr.Logger
+	coreV1Client corev1client.CoreV1Interface
+	options      ReconcilerOptions
 }
 
 // +kubebuilder:rbac:groups=,resources=nodes,verbs=get;list;watch;patch
 // Reconcile is the main reconciler function that observes node changes.
 func (r *MetalIPAMReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	log := klog.FromContext(ctx)
+	opt := r.options.withDefaults()
+	ctx, cancel := context.WithTimeout(ctx, opt.ReconcileTimeout)
+	defer cancel()
+
+	log := r.log.WithValues("node", req.Name)
 
 	node := &corev1.Node{}
 	if err := r.client.Get(ctx, req.NamespacedName, node); err != nil {
 		if apierrors.IsNotFound(err) {
-			// we'll ignore not-found errors, since they can't be fixed by an immediate
-			// requeue (we'll need to wait for a new notification), and we can get them
-			// on deleted requests.
 			return ctrl.Result{}, nil
 		}
-		log.Error(err, "unable to fetch node", "node.name", node.Name)
+		log.Error(err, "unable to fetch node")
 		return ctrl.Result{}, err
+	}
+
+	if len(node.Spec.PodCIDRs) != 0 {
+		log.V(2).Info("node already has pod cidrs, skipping")
+		return ctrl.Result{}, nil
 	}
 
 	host := &kopsapi.Host{}
 	id := types.NamespacedName{
-		Namespace: "kops-system",
+		Namespace: metalHostNamespace,
 		Name:      node.Name,
 	}
 	if err := r.client.Get(ctx, id, host); err != nil {
+		if apierrors.IsNotFound(err) {
+			log.Info("host record not yet present, waiting for Host watch event", "id", id)
+			return ctrl.Result{}, nil
+		}
 		log.Error(err, "unable to fetch host", "id", id)
 		return ctrl.Result{}, err
 	}
 
-	if len(node.Spec.PodCIDRs) != 0 && len(host.Spec.PodCIDRs) > 0 {
-		log.V(2).Info("node has pod cidrs, skipping", "node.name", node.Name)
-		return ctrl.Result{}, nil
-	}
-
 	if len(host.Spec.PodCIDRs) == 0 {
-		log.Info("host record has no pod cidrs, cannot assign pod cidrs to node", "node.name", node.Name)
+		log.Info("host record has no pod cidrs, waiting for Host update")
 		return ctrl.Result{}, nil
 	}
 
-	log.Info("assigning pod cidrs to node", "node.name", node.Name, "pod.cidrs", host.Spec.PodCIDRs)
+	log.Info("assigning pod cidrs to node", "pod.cidrs", host.Spec.PodCIDRs)
 	if err := patchNodePodCIDRs(r.coreV1Client, ctx, node, host.Spec.PodCIDRs); err != nil {
-		log.Error(err, "unable to patch node", "node.name", node.Name)
+		log.Error(err, "unable to patch node")
 		return ctrl.Result{}, err
 	}
 
@@ -108,8 +123,54 @@ func (r *MetalIPAMReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 }
 
 func (r *MetalIPAMReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	opt := r.options.withDefaults()
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("metal_ipam").
 		For(&corev1.Node{}).
+		WithEventFilter(metalIPAMNodePredicate()).
+		Watches(&kopsapi.Host{}, handler.EnqueueRequestsFromMapFunc(mapHostToNodeRequest)).
+		WithOptions(controller.Options{
+			MaxConcurrentReconciles: opt.MaxConcurrentReconciles,
+		}).
 		Complete(r)
+}
+
+func mapHostToNodeRequest(_ context.Context, obj client.Object) []reconcile.Request {
+	host, ok := obj.(*kopsapi.Host)
+	if !ok || host.Namespace != metalHostNamespace || len(host.Spec.PodCIDRs) == 0 {
+		return nil
+	}
+	return []reconcile.Request{{NamespacedName: types.NamespacedName{Name: host.Name}}}
+}
+
+func metalIPAMNodePredicate() predicate.Predicate {
+	return predicate.Funcs{
+		CreateFunc: func(e event.CreateEvent) bool {
+			switch o := e.Object.(type) {
+			case *corev1.Node:
+				return len(o.Spec.PodCIDRs) == 0
+			case *kopsapi.Host:
+				return o.Namespace == metalHostNamespace && len(o.Spec.PodCIDRs) > 0
+			default:
+				return false
+			}
+		},
+		DeleteFunc: func(event.DeleteEvent) bool {
+			return false
+		},
+		GenericFunc: func(event.GenericEvent) bool {
+			return false
+		},
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			switch newObj := e.ObjectNew.(type) {
+			case *corev1.Node:
+				oldNode, ok := e.ObjectOld.(*corev1.Node)
+				return ok && len(newObj.Spec.PodCIDRs) == 0 && len(oldNode.Spec.PodCIDRs) != 0
+			case *kopsapi.Host:
+				return newObj.Namespace == metalHostNamespace && len(newObj.Spec.PodCIDRs) > 0
+			default:
+				return false
+			}
+		},
+	}
 }

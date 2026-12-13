@@ -24,11 +24,14 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path"
+	"strconv"
+	"strings"
 	"time"
 
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -36,7 +39,6 @@ import (
 	"k8s.io/kops/pkg/bootstrap"
 	"k8s.io/kops/pkg/dns"
 	"k8s.io/kops/upup/pkg/fi"
-	"k8s.io/kops/util/pkg/vfs"
 )
 
 type Client struct {
@@ -54,6 +56,8 @@ type Client struct {
 	Backoff wait.Backoff
 
 	httpClient *http.Client
+	// onConflict is invoked on HTTP 409 Conflict responses; defaults to os.Exit(0).
+	onConflict func()
 }
 
 // DefaultBackoff is the retry behaviour of a Query whose caller has not set Client.Backoff.
@@ -64,7 +68,7 @@ type Client struct {
 var DefaultBackoff = wait.Backoff{
 	Duration: 1 * time.Second,
 	Factor:   2,
-	Jitter:   0.1,
+	Jitter:   0.5,
 	Cap:      30 * time.Second,
 	Steps:    100,
 }
@@ -74,7 +78,7 @@ var DefaultBackoff = wait.Backoff{
 var PerServerBackoff = wait.Backoff{
 	Duration: 1 * time.Second,
 	Factor:   2,
-	Jitter:   0.1,
+	Jitter:   0.5,
 	Cap:      15 * time.Second,
 	Steps:    8,
 }
@@ -134,33 +138,89 @@ func (b *Client) Query(ctx context.Context, req any, resp any) error {
 		backoff = DefaultBackoff
 	}
 
+	maxCap := backoff.Cap
+	if maxCap <= 0 {
+		maxCap = defaultMaxRetryAfter
+	}
+
 	var response *http.Response
-	done, err := vfs.RetryWithBackoff(backoff, func() (bool, error) {
-		httpReq, reqErr := http.NewRequestWithContext(ctx, "POST", bootstrapURL.String(), bytes.NewReader(reqBytes))
-		if reqErr != nil {
-			return false, reqErr
-		}
-		httpReq.Header.Set("Content-Type", "application/json")
-
-		token, tokenErr := b.Authenticator.CreateToken(reqBytes)
-		if tokenErr != nil {
-			return false, tokenErr
-		}
-		httpReq.Header.Set("Authorization", token)
-
-		resp, doErr := b.httpClient.Do(httpReq)
-		if doErr != nil {
-			return false, fmt.Errorf("request to kops-controller failed: %w", doErr)
-		}
-
-		response = resp
-		return true, nil
-	})
-	if !done {
-		if err != nil {
+	duration := backoff.Duration
+	overloadStreak := 0
+	for attempt := 1; ; attempt++ {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
-		return fmt.Errorf("timed out waiting for a successful response from kops-controller")
+
+		var lastErr error
+		var sleepDuration time.Duration
+		var customSleep bool
+
+		httpReq, reqErr := http.NewRequestWithContext(ctx, "POST", bootstrapURL.String(), bytes.NewReader(reqBytes))
+		if reqErr != nil {
+			lastErr = reqErr
+			overloadStreak = 0
+		} else {
+			httpReq.Header.Set("Content-Type", "application/json")
+			token, tokenErr := b.Authenticator.CreateToken(reqBytes)
+			if tokenErr != nil {
+				lastErr = tokenErr
+				overloadStreak = 0
+			} else {
+				httpReq.Header.Set("Authorization", token)
+				resp, doErr := b.httpClient.Do(httpReq)
+				if doErr != nil {
+					if ctx.Err() != nil {
+						return fmt.Errorf("request to kops-controller failed: %w", doErr)
+					}
+					lastErr = fmt.Errorf("request to kops-controller failed: %w", doErr)
+					overloadStreak = 0
+				} else if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
+					detail := readResponseDetail(resp.Body)
+					if resp.Body != nil {
+						resp.Body.Close()
+					}
+					overloadStreak++
+					lastErr = fmt.Errorf("kops-controller returned status code %d: %s", resp.StatusCode, detail)
+					if retryAfter, ok := parseRetryAfter(resp.Header.Get("Retry-After"), time.Now(), maxCap); ok {
+						sleepDuration = wait.Jitter(retryAfter, retryAfterJitterFactor)
+					} else {
+						sleepDuration = duration
+						if backoff.Jitter > 0.0 {
+							sleepDuration = wait.Jitter(duration, backoff.Jitter)
+						}
+					}
+					// Apply RetryGuard-style suppression during sustained overload.
+					if overloadStreak >= sustainedOverloadThreshold {
+						sleepDuration *= sustainedOverloadMultiplier
+						if sleepDuration > maxCap {
+							sleepDuration = maxCap
+						}
+					}
+					customSleep = true
+				} else {
+					response = resp
+					break
+				}
+			}
+		}
+
+		if attempt >= backoff.Steps {
+			klog.V(2).Infof("hit maximum retries %d with error %v", attempt, lastErr)
+			return lastErr
+		}
+
+		klog.V(2).Infof("retrying after error %v", lastErr)
+		if !customSleep {
+			sleepDuration = duration
+			if backoff.Jitter > 0.0 {
+				sleepDuration = wait.Jitter(duration, backoff.Jitter)
+			}
+		}
+		duration = nextBackoffDuration(duration, backoff)
+
+		if err := sleepWithContext(ctx, sleepDuration); err != nil {
+			return err
+		}
 	}
 
 	// if we receive StatusConflict it means that we should exit gracefully
@@ -168,6 +228,10 @@ func (b *Client) Query(ctx context.Context, req any, resp any) error {
 		klog.Infof("kops-controller returned status code %d", response.StatusCode)
 		if response.Body != nil {
 			response.Body.Close()
+		}
+		if b.onConflict != nil {
+			b.onConflict()
+			return fmt.Errorf("kops-controller returned status code %d", response.StatusCode)
 		}
 		os.Exit(0)
 	}
@@ -177,17 +241,85 @@ func (b *Client) Query(ctx context.Context, req any, resp any) error {
 	}
 
 	if response.StatusCode != http.StatusOK {
-		detail := ""
-		if response.Body != nil {
-			scanner := bufio.NewScanner(response.Body)
-			if scanner.Scan() {
-				detail = scanner.Text()
-			}
-		}
+		detail := readResponseDetail(response.Body)
 		return fmt.Errorf("kops-controller returned status code %d: %s", response.StatusCode, detail)
 	}
 
 	return json.NewDecoder(response.Body).Decode(resp)
+}
+
+const (
+	minRetryAfter               = 100 * time.Millisecond
+	defaultMaxRetryAfter        = 60 * time.Second
+	retryAfterJitterFactor      = 0.25
+	sustainedOverloadThreshold  = 2
+	sustainedOverloadMultiplier = 2
+)
+
+func parseRetryAfter(header string, now time.Time, maxCap time.Duration) (time.Duration, bool) {
+	header = strings.TrimSpace(header)
+	if header == "" {
+		return 0, false
+	}
+
+	var d time.Duration
+	if secs, err := strconv.ParseInt(header, 10, 64); err == nil {
+		if secs <= 0 {
+			d = minRetryAfter
+		} else if maxSecs := int64(maxCap / time.Second); maxSecs > 0 && secs > maxSecs {
+			d = maxCap
+		} else {
+			d = time.Duration(secs) * time.Second
+		}
+	} else if t, err := http.ParseTime(header); err == nil {
+		d = t.Sub(now)
+	} else {
+		return 0, false
+	}
+
+	if d < minRetryAfter {
+		d = minRetryAfter
+	}
+	if d > maxCap {
+		d = maxCap
+	}
+	return d, true
+}
+
+func nextBackoffDuration(duration time.Duration, backoff wait.Backoff) time.Duration {
+	if backoff.Factor <= 0 {
+		return duration
+	}
+	next := time.Duration(float64(duration) * backoff.Factor)
+	if backoff.Cap > 0 && next > backoff.Cap {
+		return backoff.Cap
+	}
+	return next
+}
+
+func sleepWithContext(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+func readResponseDetail(body io.Reader) string {
+	if body == nil {
+		return ""
+	}
+	scanner := bufio.NewScanner(body)
+	if scanner.Scan() {
+		return scanner.Text()
+	}
+	return ""
 }
 
 func (b *Client) Close() {

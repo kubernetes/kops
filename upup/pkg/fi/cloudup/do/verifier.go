@@ -23,6 +23,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -34,15 +35,25 @@ import (
 )
 
 type DigitalOceanVerifierOptions struct {
+	ClusterName string `json:"clusterName,omitempty"`
+}
+
+type dropletGetter interface {
+	Get(ctx context.Context, dropletID int) (*godo.Droplet, *godo.Response, error)
 }
 
 type digitalOceanVerifier struct {
-	doClient *godo.Client
+	clusterName string
+	droplets    dropletGetter
 }
 
 var _ bootstrap.Verifier = (*digitalOceanVerifier)(nil)
 
 func NewVerifier(ctx context.Context, opt *DigitalOceanVerifierOptions) (bootstrap.Verifier, error) {
+	if opt == nil || opt.ClusterName == "" {
+		return nil, fmt.Errorf("clusterName is required")
+	}
+
 	accessToken := os.Getenv("DIGITALOCEAN_ACCESS_TOKEN")
 	if accessToken == "" {
 		return nil, errors.New("DIGITALOCEAN_ACCESS_TOKEN is required")
@@ -52,7 +63,8 @@ func NewVerifier(ctx context.Context, opt *DigitalOceanVerifierOptions) (bootstr
 	doClient := godo.NewClient(oauth2.NewClient(ctx, tokenSource))
 
 	return &digitalOceanVerifier{
-		doClient: doClient,
+		clusterName: opt.ClusterName,
+		droplets:    doClient.Droplets,
 	}, nil
 }
 
@@ -67,9 +79,14 @@ func (o digitalOceanVerifier) VerifyToken(ctx context.Context, rawRequest *http.
 		return nil, fmt.Errorf("invalid authorization token")
 	}
 
-	droplet, _, err := o.doClient.Droplets.Get(ctx, serverID)
-	if err != nil {
+	droplet, _, err := o.droplets.Get(ctx, serverID)
+	if err != nil || droplet == nil {
 		return nil, fmt.Errorf("failed to get info for server %v: %w", token, err)
+	}
+
+	expectedClusterTag := TagKubernetesClusterNamePrefix + ":" + SafeClusterName(o.clusterName)
+	if o.clusterName == "" || !slices.Contains(droplet.Tags, expectedClusterTag) {
+		return nil, fmt.Errorf("droplet %d does not belong to cluster %q", serverID, o.clusterName)
 	}
 
 	var addresses []string

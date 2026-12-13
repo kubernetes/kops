@@ -20,6 +20,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 
 	coordinationv1 "k8s.io/api/coordination/v1"
@@ -28,11 +29,11 @@ import (
 	_ "k8s.io/client-go/plugin/pkg/client/auth/gcp"
 	"k8s.io/client-go/rest"
 	"k8s.io/klog/v2"
-	"k8s.io/klog/v2/klogr"
 	bootstrapapi "k8s.io/kops/clusterapi/bootstrap/kops/api/v1beta1"
 	controlplaneapi "k8s.io/kops/clusterapi/controlplane/kops/api/v1beta1"
 	"k8s.io/kops/cmd/kops-controller/controllers"
 	"k8s.io/kops/cmd/kops-controller/pkg/config"
+	_ "k8s.io/kops/cmd/kops-controller/pkg/metrics"
 	"k8s.io/kops/cmd/kops-controller/pkg/server"
 	"k8s.io/kops/pkg/apis/kops/v1alpha2"
 	"k8s.io/kops/pkg/bootstrap"
@@ -51,6 +52,7 @@ import (
 	nodeidentitymetal "k8s.io/kops/pkg/nodeidentity/metal"
 	nodeidentityos "k8s.io/kops/pkg/nodeidentity/openstack"
 	nodeidentityscw "k8s.io/kops/pkg/nodeidentity/scaleway"
+	"k8s.io/kops/pkg/wellknownports"
 	"k8s.io/kops/upup/pkg/fi/cloudup/azure"
 	"k8s.io/kops/upup/pkg/fi/cloudup/do"
 	"k8s.io/kops/upup/pkg/fi/cloudup/gce/tpm/gcetpmverifier"
@@ -61,6 +63,7 @@ import (
 	"k8s.io/kops/util/pkg/vfs"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/yaml"
@@ -85,9 +88,14 @@ func main() {
 	flag.Set("legacy_stderr_threshold_behavior", "false") //nolint:errcheck
 	flag.Set("stderrthreshold", "INFO")                   //nolint:errcheck
 
-	// Disable metrics by default (avoid port conflicts, also risky because we are host network)
-	metricsAddress := ":0"
-	// flag.StringVar(&metricsAddr, "metrics-addr", metricsAddress, "The address the metric endpoint binds to.")
+	// Bind metrics and health probes strictly to loopback by default so they are safe under hostNetwork: true.
+	defaultMetricsAddr := fmt.Sprintf("127.0.0.1:%d", wellknownports.KopsControllerMetricsPort)
+	defaultHealthAddr := fmt.Sprintf("127.0.0.1:%d", wellknownports.KopsControllerHealthCheck)
+
+	var metricsAddress string
+	var healthProbeAddress string
+	flag.StringVar(&metricsAddress, "metrics-addr", "", "The address the metric endpoint binds to (defaults to loopback 127.0.0.1:4008; '0' disables).")
+	flag.StringVar(&healthProbeAddress, "health-probe-bind-address", "", "The address the probe endpoint binds to (defaults to loopback 127.0.0.1:4007; '0' disables).")
 
 	configPath := "/etc/kubernetes/kops-controller/config.yaml"
 	flag.StringVar(&configPath, "conf", configPath, "Location of yaml configuration file")
@@ -99,8 +107,6 @@ func main() {
 	}
 
 	var opt config.Options
-	opt.PopulateDefaults()
-
 	{
 		b, err := os.ReadFile(configPath)
 		if err != nil {
@@ -111,8 +117,24 @@ func main() {
 			klog.Fatalf("failed to parse configuration file %q: %v", configPath, err)
 		}
 	}
+	opt.PopulateDefaults()
 
-	ctrl.SetLogger(klogr.New())
+	if metricsAddress == "" {
+		if opt.MetricsAddress != "" {
+			metricsAddress = opt.MetricsAddress
+		} else {
+			metricsAddress = defaultMetricsAddr
+		}
+	}
+	if healthProbeAddress == "" {
+		if opt.HealthProbeAddress != "" {
+			healthProbeAddress = opt.HealthProbeAddress
+		} else {
+			healthProbeAddress = defaultHealthAddr
+		}
+	}
+
+	ctrl.SetLogger(klog.NewKlogr())
 
 	scheme, err := buildScheme(&opt)
 	if err != nil {
@@ -129,8 +151,11 @@ func main() {
 		Metrics: metricsserver.Options{
 			BindAddress: metricsAddress,
 		},
-		LeaderElection:   true,
-		LeaderElectionID: "kops-controller-leader",
+		HealthProbeBindAddress:        healthProbeAddress,
+		LeaderElection:                true,
+		LeaderElectionID:              "kops-controller-leader",
+		LeaderElectionResourceLock:    "leases",
+		LeaderElectionReleaseOnCancel: true,
 	})
 	if err != nil {
 		setupLog.Error(err, "unable to start manager")
@@ -141,14 +166,33 @@ func main() {
 
 	var capiManager *capimanager.Manager
 	if opt.CAPI.IsEnabled() {
+		if err := capimanager.SetupFieldIndexer(ctx, mgr.GetFieldIndexer()); err != nil {
+			setupLog.Error(err, "unable to register CAPI Machine providerID field indexer")
+			os.Exit(1)
+		}
 		capiManager = capimanager.NewManager(mgr.GetClient())
 	}
 
 	var clientset simple.Clientset
+	var bootstrapServer *server.Server
 
 	if opt.Server != nil {
+		// Every /bootstrap request does one uncached single-key Node GET, and nodes
+		// retry until they join, so offered load scales with node count. Rely on API
+		// priority and fairness plus server-side DAGOR admission control.
+		bootstrapConfig := rest.CopyConfig(mgr.GetConfig())
+		bootstrapConfig.QPS = -1
+
+		uncachedClient, err := client.New(bootstrapConfig, client.Options{
+			Scheme: mgr.GetScheme(),
+			Mapper: mgr.GetRESTMapper(),
+		})
+		if err != nil {
+			setupLog.Error(err, "error creating uncached client")
+			os.Exit(1)
+		}
+
 		var verifiers []bootstrap.Verifier
-		var err error
 		if opt.Server.Provider.AWS != nil {
 			verifier, err := awsbootstrap.NewAWSVerifier(ctx, opt.Server.Provider.AWS)
 			if err != nil {
@@ -174,7 +218,7 @@ func main() {
 			verifiers = append(verifiers, verifier)
 		}
 		if opt.Server.Provider.OpenStack != nil {
-			verifier, err := openstack.NewOpenstackVerifier(opt.Server.Provider.OpenStack)
+			verifier, err := openstack.NewOpenstackVerifier(ctx, opt.Server.Provider.OpenStack, uncachedClient)
 			if err != nil {
 				setupLog.Error(err, "unable to create verifier")
 				os.Exit(1)
@@ -227,21 +271,6 @@ func main() {
 			klog.Fatalf("server verifiers not provided")
 		}
 
-		// Every /bootstrap request does one uncached single-key Node GET, and nodes
-		// retry until they join, so offered load scales with node count. Rely on API
-		// priority and fairness.
-		bootstrapConfig := rest.CopyConfig(mgr.GetConfig())
-		bootstrapConfig.QPS = -1
-
-		uncachedClient, err := client.New(bootstrapConfig, client.Options{
-			Scheme: mgr.GetScheme(),
-			Mapper: mgr.GetRESTMapper(),
-		})
-		if err != nil {
-			setupLog.Error(err, "error creating uncached client")
-			os.Exit(1)
-		}
-
 		verifier := bootstrap.NewChainVerifier(verifiers...)
 
 		srv, err := server.NewServer(vfsContext, &opt, verifier, uncachedClient)
@@ -250,18 +279,42 @@ func main() {
 			os.Exit(1)
 		}
 		clientset = srv.GetClientset()
-		mgr.Add(srv)
-	}
-
-	if opt.EnableCloudIPAM {
-		if err := setupCloudIPAM(ctx, mgr, &opt); err != nil {
-			setupLog.Error(err, "unable to setup cloud IPAM")
+		bootstrapServer = srv
+		if err := mgr.Add(srv); err != nil {
+			setupLog.Error(err, "unable to add bootstrap server to manager")
 			os.Exit(1)
-
 		}
 	}
 
-	if err := addNodeController(ctx, mgr, &opt); err != nil {
+	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
+		setupLog.Error(err, "unable to set up health check")
+		os.Exit(1)
+	}
+	if err := mgr.AddReadyzCheck("readyz", func(req *http.Request) error {
+		if bootstrapServer != nil {
+			if err := bootstrapServer.CheckHealth(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		setupLog.Error(err, "unable to set up ready check")
+		os.Exit(1)
+	}
+
+	reconcilerOpts := controllers.ReconcilerOptions{
+		MaxConcurrentReconciles: opt.MaxConcurrentReconciles,
+		CloudAPIGate:            controllers.NewCloudAPIGate(opt.CloudAPIRateLimitQPS, opt.CloudAPIRateLimitBurst),
+	}
+
+	if opt.EnableCloudIPAM {
+		if err := setupCloudIPAM(ctx, mgr, &opt, reconcilerOpts); err != nil {
+			setupLog.Error(err, "unable to setup cloud IPAM")
+			os.Exit(1)
+		}
+	}
+
+	if err := addNodeController(ctx, mgr, &opt, capiManager, reconcilerOpts); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "NodeController")
 		os.Exit(1)
 	}
@@ -310,12 +363,7 @@ func buildScheme(opt *config.Options) (*runtime.Scheme, error) {
 	return scheme, nil
 }
 
-func addNodeController(ctx context.Context, mgr manager.Manager, opt *config.Options) error {
-	var capiManager *capimanager.Manager
-	if opt.CAPI.IsEnabled() {
-		capiManager = capimanager.NewManager(mgr.GetClient())
-	}
-
+func addNodeController(ctx context.Context, mgr manager.Manager, opt *config.Options, capiManager *capimanager.Manager, reconcilerOpts controllers.ReconcilerOptions) error {
 	var identifier nodeidentity.Identifier
 	var err error
 	switch opt.Cloud {
@@ -380,7 +428,7 @@ func addNodeController(ctx context.Context, mgr manager.Manager, opt *config.Opt
 		return fmt.Errorf("identifier for cloud %q not implemented", opt.Cloud)
 	}
 
-	nodeController, err := controllers.NewNodeReconciler(mgr, identifier)
+	nodeController, err := controllers.NewNodeReconciler(mgr, identifier, reconcilerOpts)
 	if err != nil {
 		return err
 	}
@@ -396,24 +444,24 @@ type Reconciler interface {
 	SetupWithManager(mgr manager.Manager) error
 }
 
-func setupCloudIPAM(ctx context.Context, mgr manager.Manager, opt *config.Options) error {
+func setupCloudIPAM(ctx context.Context, mgr manager.Manager, opt *config.Options, reconcilerOpts controllers.ReconcilerOptions) error {
 	setupLog.Info("enabling IPAM controller")
 	var controller Reconciler
 	switch opt.Cloud {
 	case "aws":
-		ipamController, err := controllers.NewAWSIPAMReconciler(ctx, mgr)
+		ipamController, err := controllers.NewAWSIPAMReconciler(ctx, mgr, reconcilerOpts)
 		if err != nil {
 			return fmt.Errorf("creating aws IPAM controller: %w", err)
 		}
 		controller = ipamController
 	case "gce":
-		ipamController, err := controllers.NewGCEIPAMReconciler(mgr)
+		ipamController, err := controllers.NewGCEIPAMReconciler(ctx, mgr, reconcilerOpts)
 		if err != nil {
 			return fmt.Errorf("creating gce IPAM controller: %w", err)
 		}
 		controller = ipamController
 	case "metal":
-		ipamController, err := controllers.NewMetalIPAMReconciler(ctx, mgr)
+		ipamController, err := controllers.NewMetalIPAMReconciler(ctx, mgr, reconcilerOpts)
 		if err != nil {
 			return fmt.Errorf("creating metal IPAM controller: %w", err)
 		}

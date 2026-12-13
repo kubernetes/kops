@@ -17,8 +17,10 @@ limitations under the License.
 package clusterapi
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -39,7 +41,9 @@ import (
 	"k8s.io/utils/pointer"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 )
 
 // NewKopsConfigReconciler is the constructor for a KopsConfigReconciler
@@ -51,6 +55,8 @@ func NewKopsConfigReconciler(mgr manager.Manager, clientset simple.Clientset) er
 
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&api.KopsConfig{}).
+		WithOptions(controller.Options{MaxConcurrentReconciles: 5}).
+		WithEventFilter(predicate.GenerationChangedPredicate{}).
 		Complete(r)
 }
 
@@ -63,10 +69,18 @@ type KopsConfigReconciler struct {
 	clientset simple.Clientset
 }
 
-// +kubebuilder:rbac:groups=,resources=nodes,verbs=get;list;watch;patch
+// +kubebuilder:rbac:groups=bootstrap.cluster.x-k8s.io,resources=kopsconfigs,verbs=get;list;watch
+// +kubebuilder:rbac:groups=bootstrap.cluster.x-k8s.io,resources=kopsconfigs/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=cluster.x-k8s.io,resources=clusters,verbs=get;list;watch
+// +kubebuilder:rbac:groups=controlplane.cluster.x-k8s.io,resources=kopscontrolplanes,verbs=get;list;watch
+// +kubebuilder:rbac:groups=kops.k8s.io,resources=clusters,verbs=get;list;watch
+// +kubebuilder:rbac:groups=,resources=secrets,verbs=get;list;watch;create;update
 
-// Reconcile is the main reconciler function that observes node changes.
+// Reconcile reconciles a KopsConfig object and ensures its bootstrap data secret is up to date.
 func (r *KopsConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
 	obj := &api.KopsConfig{}
 	if err := r.client.Get(ctx, req.NamespacedName, obj); err != nil {
 		klog.Warningf("unable to fetch object: %v", err)
@@ -161,8 +175,20 @@ func (r *KopsConfigReconciler) storeBootstrapData(ctx context.Context, parent *a
 			return fmt.Errorf("failed to get bootstrap data secret: %w", err)
 		}
 	} else {
-		// TODO: Verify that the existing secret "matches"
-		klog.Warningf("TODO: verify that the existing secret matches our expected value")
+		existingVal, hasValue := existing.Data["value"]
+		if !hasValue || !bytes.Equal(existingVal, data) || existing.Labels[clusterv1.ClusterNameLabel] != clusterName {
+			if existing.Data == nil {
+				existing.Data = make(map[string][]byte)
+			}
+			existing.Data["value"] = data
+			if existing.Labels == nil {
+				existing.Labels = make(map[string]string)
+			}
+			existing.Labels[clusterv1.ClusterNameLabel] = clusterName
+			if err := r.client.Update(ctx, &existing); err != nil {
+				return fmt.Errorf("failed to update bootstrap data secret for KopsConfig %s/%s: %w", parent.GetNamespace(), parent.GetName(), err)
+			}
+		}
 	}
 
 	parent.Status.DataSecretName = pointer.String(secret.Name)

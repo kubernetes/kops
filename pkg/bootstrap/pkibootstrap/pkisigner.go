@@ -56,6 +56,9 @@ type AuthTokenData struct {
 
 	// Audience is the audience for this request (to help prevent replay attacks)
 	Audience string `json:"audience,omitempty"`
+
+	// Nonce is random per-attempt entropy so retries within the same second produce distinct tokens.
+	Nonce []byte `json:"nonce,omitempty"`
 }
 
 var _ bootstrap.Authenticator = &pkiAuthenticator{}
@@ -104,15 +107,20 @@ func NewAuthenticatorFromFile(p string) (bootstrap.Authenticator, error) {
 func (a *pkiAuthenticator) CreateToken(body []byte) (string, error) {
 	requestHash := sha256.Sum256(body)
 
+	nonce := make([]byte, 16)
+	if _, err := cryptorand.Read(nonce); err != nil {
+		return "", fmt.Errorf("failed to generate token nonce: %w", err)
+	}
+
 	data := AuthTokenData{
 		Timestamp:   time.Now().Unix(),
 		Audience:    AudienceNodeAuthentication,
 		RequestHash: requestHash[:],
+		Nonce:       nonce,
 
 		KeyID:    a.keyID,
 		Instance: a.hostname,
 	}
-
 	payload, err := json.Marshal(&data)
 	if err != nil {
 		return "", fmt.Errorf("failed to marshal token data: %w", err)

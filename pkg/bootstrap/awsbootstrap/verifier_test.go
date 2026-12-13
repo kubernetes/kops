@@ -577,3 +577,83 @@ func computeSignatureV4(req *http.Request, region string, service string, secret
 
 	return hex.EncodeToString(signature), nil
 }
+
+func TestVerifyCallerIdentityEmptyResult(t *testing.T) {
+	v := &awsVerifier{accountId: "123456789012", partition: "aws"}
+	if _, err := v.verifyCallerIdentity(context.Background(), &GetCallerIdentityResponse{}); err == nil {
+		t.Fatal("expected error for empty GetCallerIdentityResult")
+	}
+	if _, err := v.verifyCallerIdentity(context.Background(), nil); err == nil {
+		t.Fatal("expected error for nil GetCallerIdentityResponse")
+	}
+}
+
+func TestVerifyTokenCanceledContext(t *testing.T) {
+	mockSTS := &mockSTS{region: "us-east-1"}
+	awsConfig := aws.Config{
+		Region:      "us-east-1",
+		Credentials: credentials.NewStaticCredentialsProvider("fakeaccesskey", "fakesecretkey", ""),
+		HTTPClient:  mockSTS.HTTPClient(),
+	}
+	stsClient := sts.NewFromConfig(awsConfig)
+	validator, err := buildSTSRequestValidator(context.Background(), stsClient)
+	if err != nil {
+		t.Fatalf("buildSTSRequestValidator: %v", err)
+	}
+
+	body := []byte("test-body")
+	auth := &awsAuthenticator{
+		sts:                 stsClient,
+		credentialsProvider: awsConfig.Credentials,
+		region:              awsConfig.Region,
+	}
+	v1Token, err := auth.createTokenV1(context.Background(), body)
+	if err != nil {
+		t.Fatalf("createTokenV1: %v", err)
+	}
+	v2Token, err := auth.createTokenV2(context.Background(), body)
+	if err != nil {
+		t.Fatalf("createTokenV2: %v", err)
+	}
+
+	cancelTransport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		return nil, req.Context().Err()
+	})
+	v := &awsVerifier{
+		stsRequestValidator: validator,
+		client:              http.Client{Transport: cancelTransport},
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	if _, err := v.verifyTokenV1(ctx, v1Token, body, v.verifyCallerIdentity); err == nil {
+		t.Fatal("expected error for canceled context in verifyTokenV1")
+	}
+	if _, err := v.verifyTokenV2(ctx, v2Token, body, v.verifyCallerIdentity); err == nil {
+		t.Fatal("expected error for canceled context in verifyTokenV2")
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func FuzzVerifyTokenV1V2(f *testing.F) {
+	f.Add("x-aws-sts invalid", []byte("body"))
+	f.Add("x-aws-sts-v2 invalid", []byte("body"))
+	f.Add("", []byte{})
+	v := &awsVerifier{
+		stsRequestValidator: &stsRequestValidator{Host: "sts.us-east-1.amazonaws.com"},
+		client: http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				return nil, fmt.Errorf("blocked in fuzz test")
+			}),
+		},
+	}
+	f.Fuzz(func(t *testing.T, token string, body []byte) {
+		_, _ = v.VerifyToken(context.Background(), nil, token, body)
+	})
+}

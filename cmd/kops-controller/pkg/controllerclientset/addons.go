@@ -21,7 +21,6 @@ import (
 	"fmt"
 	"os"
 
-	"k8s.io/klog/v2"
 	"k8s.io/kops/pkg/apis/kops"
 	"k8s.io/kops/pkg/client/simple"
 	"k8s.io/kops/pkg/kubemanifest"
@@ -37,10 +36,6 @@ type addonsClient struct {
 var _ simple.AddonsClient = &addonsClient{}
 
 func newAddonsClient(basePath vfs.Path, cluster *kops.Cluster) *addonsClient {
-	if cluster == nil || cluster.Name == "" {
-		klog.Fatalf("cluster / cluster.Name is required")
-	}
-
 	r := &addonsClient{
 		basePath: basePath,
 		cluster:  cluster,

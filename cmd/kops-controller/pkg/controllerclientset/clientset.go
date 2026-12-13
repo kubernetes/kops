@@ -21,11 +21,13 @@ import (
 	"fmt"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/klog/v2"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/kops/pkg/apis/kops"
 	kopsinternalversion "k8s.io/kops/pkg/client/clientset_generated/clientset/typed/kops/internalversion"
 	"k8s.io/kops/pkg/client/simple"
 	"k8s.io/kops/pkg/kopscodecs"
+	"k8s.io/kops/pkg/kubemanifest"
 	"k8s.io/kops/upup/pkg/fi"
 	"k8s.io/kops/util/pkg/vfs"
 )
@@ -50,6 +52,16 @@ type client struct {
 	clusterName        string
 	clusterKeystore    fi.CAStore
 	clusterSecretStore fi.SecretStore
+}
+
+func (c *client) validateCluster(cluster *kops.Cluster) error {
+	if cluster == nil || cluster.Name == "" {
+		return fmt.Errorf("cluster / cluster.Name is required")
+	}
+	if cluster.Name != c.clusterName {
+		return fmt.Errorf("clientset bound to cluster %q, got cluster %q", c.clusterName, cluster.Name)
+	}
+	return nil
 }
 
 // GetCluster reads a cluster by name
@@ -104,67 +116,98 @@ func (c *client) ConfigBaseFor(cluster *kops.Cluster) (vfs.Path, error) {
 
 // InstanceGroupsFor returns the InstanceGroupInterface bound to the namespace for a particular Cluster
 func (c *client) InstanceGroupsFor(cluster *kops.Cluster) kopsinternalversion.InstanceGroupInterface {
-	clusterName := cluster.Name
-	if clusterName != c.clusterName {
-		klog.Fatalf("clientset bound to cluster %q, got cluster %q", c.clusterName, clusterName)
+	if err := c.validateCluster(cluster); err != nil {
+		return &errorInstanceGroups{err: err}
 	}
-
 	return newInstanceGroups(c.vfsContext, cluster, c.clusterBasePath)
 }
 
 // AddonsFor returns the client for addon objects for a particular Cluster
 func (c *client) AddonsFor(cluster *kops.Cluster) simple.AddonsClient {
-	clusterName := cluster.Name
-	if clusterName != c.clusterName {
-		klog.Fatalf("clientset bound to cluster %q, got cluster %q", c.clusterName, clusterName)
+	if err := c.validateCluster(cluster); err != nil {
+		return &errorAddonsClient{err: err}
 	}
-
 	basePath := c.clusterBasePath.Join("clusteraddons")
-
 	return newAddonsClient(basePath, cluster)
 }
 
 // SecretStore builds the secret store for the specified cluster
 func (c *client) SecretStore(cluster *kops.Cluster) (fi.SecretStore, error) {
-	clusterName := cluster.Name
-	if clusterName != c.clusterName {
-		klog.Fatalf("clientset bound to cluster %q, got cluster %q", c.clusterName, clusterName)
+	if err := c.validateCluster(cluster); err != nil {
+		return nil, err
 	}
-
 	return c.clusterSecretStore, nil
 }
 
 // KeystoreReader builds the read-only key store for the specified cluster
 func (c *client) KeystoreReader(cluster *kops.Cluster) (fi.KeystoreReader, error) {
-	clusterName := cluster.Name
-	if clusterName != c.clusterName {
-		klog.Fatalf("clientset bound to cluster %q, got cluster %q", c.clusterName, clusterName)
+	if err := c.validateCluster(cluster); err != nil {
+		return nil, err
 	}
-
 	return c.clusterKeystore, nil
 }
 
 // KeyStore builds the Keystore Writer for the specified cluster
 func (c *client) KeyStore(cluster *kops.Cluster) (fi.CAStore, error) {
-	clusterName := cluster.Name
-	if clusterName != c.clusterName {
-		klog.Fatalf("clientset bound to cluster %q, got cluster %q", c.clusterName, clusterName)
+	if err := c.validateCluster(cluster); err != nil {
+		return nil, err
 	}
-
 	return c.clusterKeystore, nil
 }
 
 // SSHCredentialStore builds the SSHCredential store for the specified cluster
 func (c *client) SSHCredentialStore(cluster *kops.Cluster) (fi.SSHCredentialStore, error) {
-	clusterName := cluster.Name
-	if clusterName != c.clusterName {
-		klog.Fatalf("clientset bound to cluster %q, got cluster %q", c.clusterName, clusterName)
+	if err := c.validateCluster(cluster); err != nil {
+		return nil, err
 	}
-
 	return newSSHCredentialStore(c.clusterBasePath, cluster), nil
 }
 
 // DeleteCluster deletes all the state for the specified cluster
 func (c *client) DeleteCluster(ctx context.Context, cluster *kops.Cluster) error {
 	return fmt.Errorf("method DeleteCluster not supported in server-side client")
+}
+
+type errorInstanceGroups struct {
+	err error
+}
+
+var _ kopsinternalversion.InstanceGroupInterface = &errorInstanceGroups{}
+
+func (e *errorInstanceGroups) Create(context.Context, *kops.InstanceGroup, metav1.CreateOptions) (*kops.InstanceGroup, error) {
+	return nil, e.err
+}
+func (e *errorInstanceGroups) Update(context.Context, *kops.InstanceGroup, metav1.UpdateOptions) (*kops.InstanceGroup, error) {
+	return nil, e.err
+}
+func (e *errorInstanceGroups) Delete(context.Context, string, metav1.DeleteOptions) error {
+	return e.err
+}
+func (e *errorInstanceGroups) DeleteCollection(context.Context, metav1.DeleteOptions, metav1.ListOptions) error {
+	return e.err
+}
+func (e *errorInstanceGroups) Get(context.Context, string, metav1.GetOptions) (*kops.InstanceGroup, error) {
+	return nil, e.err
+}
+func (e *errorInstanceGroups) List(context.Context, metav1.ListOptions) (*kops.InstanceGroupList, error) {
+	return nil, e.err
+}
+func (e *errorInstanceGroups) Watch(context.Context, metav1.ListOptions) (watch.Interface, error) {
+	return nil, e.err
+}
+func (e *errorInstanceGroups) Patch(context.Context, string, types.PatchType, []byte, metav1.PatchOptions, ...string) (*kops.InstanceGroup, error) {
+	return nil, e.err
+}
+
+type errorAddonsClient struct {
+	err error
+}
+
+var _ simple.AddonsClient = &errorAddonsClient{}
+
+func (e *errorAddonsClient) Replace(kubemanifest.ObjectList) error {
+	return e.err
+}
+func (e *errorAddonsClient) List(context.Context) (kubemanifest.ObjectList, error) {
+	return nil, e.err
 }

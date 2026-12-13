@@ -72,8 +72,15 @@ func BuildChallengeServerCertificate(clusterName string) (*tls.Certificate, erro
 	notBefore := now.Add(-15 * time.Minute)
 	notAfter := notBefore.Add(time.Hour)
 
+	serialLimit := new(big.Int).Lsh(big.NewInt(1), 128)
+	serialNumber, err := cryptorand.Int(cryptorand.Reader, new(big.Int).Sub(serialLimit, big.NewInt(1)))
+	if err != nil {
+		return nil, fmt.Errorf("generating certificate serial number: %w", err)
+	}
+	serialNumber.Add(serialNumber, big.NewInt(1))
+
 	template := x509.Certificate{
-		SerialNumber: big.NewInt(1),
+		SerialNumber: serialNumber,
 		Subject: pkix.Name{
 			CommonName: serverName,
 		},

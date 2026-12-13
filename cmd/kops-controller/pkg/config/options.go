@@ -41,9 +41,35 @@ type Options struct {
 
 	// CAPI configures Cluster API (CAPI) support.
 	CAPI *CAPIOptions `json:"capi,omitempty"`
+
+	// MetricsAddress is the bind address for Prometheus metrics (defaults to loopback 127.0.0.1:4008).
+	// Set to "0" to disable metrics serving.
+	MetricsAddress string `json:"metricsAddress,omitempty"`
+
+	// HealthProbeAddress is the bind address for /healthz and /readyz probes (defaults to loopback 127.0.0.1:4007).
+	// Set to "0" to disable the probe server.
+	HealthProbeAddress string `json:"healthProbeAddress,omitempty"`
+
+	// MaxConcurrentReconciles controls worker concurrency per controller (defaults to 10).
+	MaxConcurrentReconciles int `json:"maxConcurrentReconciles,omitempty"`
+
+	// CloudAPIRateLimitQPS caps cloud API requests per second per controller via a backpressure token bucket (defaults to 20).
+	CloudAPIRateLimitQPS float64 `json:"cloudAPIRateLimitQPS,omitempty"`
+
+	// CloudAPIRateLimitBurst caps cloud API burst size per controller (defaults to 40).
+	CloudAPIRateLimitBurst int `json:"cloudAPIRateLimitBurst,omitempty"`
 }
 
 func (o *Options) PopulateDefaults() {
+	if o.MaxConcurrentReconciles == 0 {
+		o.MaxConcurrentReconciles = 10
+	}
+	if o.CloudAPIRateLimitQPS == 0 {
+		o.CloudAPIRateLimitQPS = 20
+	}
+	if o.CloudAPIRateLimitBurst == 0 {
+		o.CloudAPIRateLimitBurst = 40
+	}
 }
 
 type CAPIOptions struct {
@@ -80,6 +106,26 @@ type ServerOptions struct {
 	SigningCAs []string `json:"signingCAs"`
 	// CertNames is the list of active certificate names.
 	CertNames []string `json:"certNames"`
+
+	// CertValidityHours sets the base lifetime in hours for issued node certificates.
+	// Defaults to 455*24 hours if unset; up to 30*24 hours of per-node jitter is added
+	// (or 10% of CertValidityHours when CertValidityHours < 300*24).
+	CertValidityHours uint32 `json:"certValidityHours,omitempty"`
+
+	// MaxConcurrentBootstraps limits in-flight /bootstrap requests before DAGOR overload shedding returns 429 (defaults to 64).
+	MaxConcurrentBootstraps int `json:"maxConcurrentBootstraps,omitempty"`
+
+	// MaxBootstrapQueueWaitMs is the queuing delay threshold in milliseconds above which excess requests are shed (defaults to 250).
+	MaxBootstrapQueueWaitMs int `json:"maxBootstrapQueueWaitMs,omitempty"`
+
+	// PerIPBootstrapQPS caps /bootstrap requests per second per client IP (defaults to 5).
+	PerIPBootstrapQPS float64 `json:"perIPBootstrapQPS,omitempty"`
+
+	// PerIPBootstrapBurst caps /bootstrap burst per client IP (defaults to 15).
+	PerIPBootstrapBurst int `json:"perIPBootstrapBurst,omitempty"`
+
+	// ShutdownDrainSeconds is the lame-duck delay after flipping /healthz to 503 before closing connections (defaults to 5).
+	ShutdownDrainSeconds int `json:"shutdownDrainSeconds,omitempty"`
 }
 
 type ServerProviderOptions struct {

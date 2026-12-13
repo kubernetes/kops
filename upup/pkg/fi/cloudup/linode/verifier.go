@@ -22,6 +22,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -31,20 +32,27 @@ import (
 	"k8s.io/kops/upup/pkg/fi/cloudup/linode/linodemetadata"
 )
 
-type LinodeVerifierOptions struct{}
+type LinodeVerifierOptions struct {
+	ClusterName string `json:"clusterName,omitempty"`
+}
 
 type linodeVerifierClient interface {
 	GetInstance(ctx context.Context, linodeID int) (*linodego.Instance, error)
 }
 
 type linodeVerifier struct {
-	client linodeVerifierClient
+	clusterName string
+	client      linodeVerifierClient
 }
 
 var _ bootstrap.Verifier = (*linodeVerifier)(nil)
 
 // NewLinodeVerifier returns a bootstrap.Verifier that can verify Akamai (Linode) instance tokens using the LINODE_TOKEN environment variable.
 func NewLinodeVerifier(opt *LinodeVerifierOptions) (bootstrap.Verifier, error) {
+	if opt == nil || opt.ClusterName == "" {
+		return nil, fmt.Errorf("clusterName is required")
+	}
+
 	accessToken := os.Getenv("LINODE_TOKEN")
 	if accessToken == "" {
 		return nil, fmt.Errorf("%s is required", "LINODE_TOKEN")
@@ -57,7 +65,10 @@ func NewLinodeVerifier(opt *LinodeVerifierOptions) (bootstrap.Verifier, error) {
 	client.SetUserAgent("kops")
 	client.SetToken(accessToken)
 
-	return &linodeVerifier{client: &client}, nil
+	return &linodeVerifier{
+		clusterName: opt.ClusterName,
+		client:      &client,
+	}, nil
 }
 
 // VerifyToken verifies that the given token corresponds to a valid Akamai (Linode) instance.
@@ -78,6 +89,11 @@ func (v *linodeVerifier) VerifyToken(ctx context.Context, rawRequest *http.Reque
 	}
 	if instance == nil {
 		return nil, fmt.Errorf("failed to get info for Akamai (Linode) instance %q: empty response", instanceIDString)
+	}
+
+	expectedClusterTag := TagKubernetesClusterName + ":" + v.clusterName
+	if v.clusterName == "" || !slices.Contains(instance.Tags, expectedClusterTag) {
+		return nil, fmt.Errorf("instance %q does not belong to cluster %q", instanceIDString, v.clusterName)
 	}
 
 	addresses, challengeEndpoints := gatherIPv4Addresses(instance.IPv4)

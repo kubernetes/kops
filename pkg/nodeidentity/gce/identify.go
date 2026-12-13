@@ -19,10 +19,14 @@ package gce
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"strings"
+	"sync"
+	"time"
 
 	"cloud.google.com/go/compute/metadata"
+	"golang.org/x/sync/singleflight"
 	compute "google.golang.org/api/compute/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -43,6 +47,16 @@ const MetadataKeyInstanceGroupName = "kops-k8s-io-instance-group-name"
 // LabelKeyCAPIRoleName is the label key used by the Cluster API Provider GCP to indicate the role of the instance.
 const LabelKeyCAPIRoleName = "capg-role"
 
+const (
+	defaultCacheTTL        = 5 * time.Minute
+	defaultMaxCacheEntries = 10000
+)
+
+type cacheEntry struct {
+	info      *nodeidentity.Info
+	expiresAt time.Time
+}
+
 // nodeIdentifier identifies a node from GCE
 type nodeIdentifier struct {
 	// computeService is the GCE client
@@ -56,6 +70,13 @@ type nodeIdentifier struct {
 
 	// capiManager contains our CAPI support, if CAPI support is enabled
 	capiManager *capimanager.Manager
+
+	cacheMu         sync.Mutex
+	cache           map[string]cacheEntry
+	cacheTTL        time.Duration
+	maxCacheEntries int
+
+	sf singleflight.Group
 }
 
 // New creates and returns a nodeidentity.Identifier for Nodes running on GCE
@@ -84,11 +105,70 @@ func New(clusterName string, capiManager *capimanager.Manager) (nodeidentity.Ide
 	}
 
 	return &nodeIdentifier{
-		computeService: computeService,
-		project:        project,
-		clusterName:    clusterName,
-		capiManager:    capiManager,
+		computeService:  computeService,
+		project:         project,
+		clusterName:     clusterName,
+		capiManager:     capiManager,
+		cache:           make(map[string]cacheEntry),
+		cacheTTL:        defaultCacheTTL,
+		maxCacheEntries: defaultMaxCacheEntries,
 	}, nil
+}
+
+func cloneInfo(info *nodeidentity.Info) *nodeidentity.Info {
+	if info == nil {
+		return nil
+	}
+	return &nodeidentity.Info{
+		InstanceID: info.InstanceID,
+		Labels:     maps.Clone(info.Labels),
+	}
+}
+
+func (i *nodeIdentifier) getCached(providerID string) (*nodeidentity.Info, bool) {
+	now := time.Now()
+	i.cacheMu.Lock()
+	defer i.cacheMu.Unlock()
+	entry, ok := i.cache[providerID]
+	if !ok {
+		return nil, false
+	}
+	if now.After(entry.expiresAt) {
+		delete(i.cache, providerID)
+		return nil, false
+	}
+	return cloneInfo(entry.info), true
+}
+
+func (i *nodeIdentifier) putCached(providerID string, info *nodeidentity.Info) {
+	ttl := i.cacheTTL
+	if ttl <= 0 {
+		ttl = defaultCacheTTL
+	}
+	limit := i.maxCacheEntries
+	if limit <= 0 {
+		limit = defaultMaxCacheEntries
+	}
+	now := time.Now()
+	i.cacheMu.Lock()
+	defer i.cacheMu.Unlock()
+	if i.cache == nil {
+		i.cache = make(map[string]cacheEntry)
+	}
+	if _, exists := i.cache[providerID]; !exists && len(i.cache) >= limit {
+		for k, v := range i.cache {
+			if now.After(v.expiresAt) {
+				delete(i.cache, k)
+			}
+		}
+		if len(i.cache) >= limit {
+			clear(i.cache)
+		}
+	}
+	i.cache[providerID] = cacheEntry{
+		info:      cloneInfo(info),
+		expiresAt: now.Add(ttl),
+	}
 }
 
 // IdentifyNode queries GCE for the node identity information
@@ -114,56 +194,75 @@ func (i *nodeIdentifier) IdentifyNode(ctx context.Context, node *corev1.Node) (*
 		return nil, fmt.Errorf("providerID %q did not match our project %q", providerID, i.project)
 	}
 
-	instance, err := i.getInstance(zone, instanceName)
-	if err != nil {
-		return nil, err
+	if info, ok := i.getCached(providerID); ok {
+		return info, nil
 	}
 
-	instanceStatus := instance.Status
-	if instanceStatus != "RUNNING" {
-		return nil, fmt.Errorf("found instance %q, but status is %q", instanceName, instanceStatus)
-	}
-
-	capgRole := instance.Labels[LabelKeyCAPIRoleName]
-
-	var capiMachine *clusterapi.Machine
-
-	if i.capiManager != nil && capgRole != "" {
-		providerID := "gce://" + project + "/" + zone + "/" + instanceName
-
-		capiCluster := types.NamespacedName{
-			Namespace: metav1.NamespaceSystem,
-			Name:      gce.SafeClusterName(i.clusterName),
+	val, err, _ := i.sf.Do(providerID, func() (any, error) {
+		if info, ok := i.getCached(providerID); ok {
+			return info, nil
 		}
-		m, err := i.capiManager.FindMachineByProviderID(ctx, providerID, capiCluster)
-		if err != nil {
-			return nil, fmt.Errorf("error finding Machine with providerID %q: %w", providerID, err)
-		}
-		capiMachine = m
-	}
 
-	var igName string
-	if capiMachine == nil {
-		instanceTemplate, err := gce.GetInstanceTemplateForMIGMember(ctx, i.computeService, i.project, instance)
+		instance, err := i.getInstance(ctx, zone, instanceName)
 		if err != nil {
 			return nil, err
 		}
 
-		igName = gce.GetMetadataValue(instanceTemplate.Properties.Metadata, MetadataKeyInstanceGroupName)
-		if igName == "" {
-			return nil, fmt.Errorf("ig name not set on instance template %s", instanceTemplate.Name)
+		instanceStatus := instance.Status
+		if instanceStatus != "RUNNING" {
+			return nil, fmt.Errorf("found instance %q, but status is %q", instanceName, instanceStatus)
 		}
+
+		capgRole := instance.Labels[LabelKeyCAPIRoleName]
+
+		var capiMachine *clusterapi.Machine
+
+		if i.capiManager != nil && capgRole != "" {
+			capiCluster := types.NamespacedName{
+				Namespace: metav1.NamespaceSystem,
+				Name:      gce.SafeClusterName(i.clusterName),
+			}
+			m, err := i.capiManager.FindMachineByProviderID(ctx, providerID, capiCluster)
+			if err != nil {
+				return nil, fmt.Errorf("error finding Machine with providerID %q: %w", providerID, err)
+			}
+			capiMachine = m
+		}
+
+		var igName string
+		if capiMachine == nil {
+			instanceTemplate, err := gce.GetInstanceTemplateForMIGMember(ctx, i.computeService, i.project, instance)
+			if err != nil {
+				return nil, err
+			}
+
+			igName = gce.GetMetadataValue(instanceTemplate.Properties.Metadata, MetadataKeyInstanceGroupName)
+			if igName == "" {
+				return nil, fmt.Errorf("ig name not set on instance template %s", instanceTemplate.Name)
+			}
+		}
+
+		info := &nodeidentity.Info{}
+		// info.InstanceID TODO: InstanceID is only used by the provider?
+
+		var tags []string
+		if instance.Tags != nil {
+			tags = instance.Tags.Items
+		}
+		labels := nodeLabelsForTags(i.clusterName, tags, instance.SelfLink)
+		if igName != "" {
+			labels[kops.NodeLabelInstanceGroup] = igName
+		}
+		info.Labels = labels
+
+		i.putCached(providerID, info)
+		return info, nil
+	})
+	if err != nil {
+		return nil, err
 	}
 
-	info := &nodeidentity.Info{}
-	// info.InstanceID TODO: InstanceID is only used by the provider?
-
-	labels := nodeLabelsForTags(i.clusterName, instance.Tags.Items, instance.SelfLink)
-	if igName != "" {
-		labels[kops.NodeLabelInstanceGroup] = igName
-	}
-	info.Labels = labels
-	return info, nil
+	return cloneInfo(val.(*nodeidentity.Info)), nil
 }
 
 // nodeLabelsForTags maps an instance's network tags to the node role labels kops-controller
@@ -207,8 +306,8 @@ func nodeLabelsForTags(clusterName string, tags []string, selfLink string) map[s
 }
 
 // getInstance queries GCE for the instance with the specified name, returning an error if not found
-func (i *nodeIdentifier) getInstance(zone string, instanceName string) (*compute.Instance, error) {
-	instance, err := i.computeService.Instances.Get(i.project, zone, instanceName).Do()
+func (i *nodeIdentifier) getInstance(ctx context.Context, zone string, instanceName string) (*compute.Instance, error) {
+	instance, err := i.computeService.Instances.Get(i.project, zone, instanceName).Context(ctx).Do()
 	if err != nil {
 		return nil, fmt.Errorf("error fetching GCE instance: %w", err)
 	}

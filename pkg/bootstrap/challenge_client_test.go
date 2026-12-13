@@ -30,6 +30,8 @@ import (
 	"fmt"
 	"math/big"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -383,5 +385,130 @@ func TestDoCallbackChallenge(t *testing.T) {
 			}
 			expectP384Key(t, connectionState.PeerCertificates[0])
 		})
+	}
+}
+
+type countingKeystore struct {
+	caCert *pki.Certificate
+	caKey  *pki.PrivateKey
+	calls  atomic.Int64
+}
+
+func newTestCAKeystore(t *testing.T) *countingKeystore {
+	t.Helper()
+	caCert, caKey, _, err := pki.IssueCert(context.Background(), &pki.IssueCertRequest{
+		Type:     "ca",
+		Subject:  pkix.Name{CommonName: "test-ca"},
+		Validity: 24 * time.Hour,
+	}, nil)
+	if err != nil {
+		t.Fatalf("failed to issue test CA: %v", err)
+	}
+	return &countingKeystore{
+		caCert: caCert,
+		caKey:  caKey,
+	}
+}
+
+func (k *countingKeystore) FindPrimaryKeypair(ctx context.Context, name string) (*pki.Certificate, *pki.PrivateKey, error) {
+	k.calls.Add(1)
+	return k.caCert, k.caKey, nil
+}
+
+func TestChallengeClientCertCachingAndRotation(t *testing.T) {
+	ks := newTestCAKeystore(t)
+	client, err := NewChallengeClient(ks)
+	if err != nil {
+		t.Fatalf("NewChallengeClient: %v", err)
+	}
+
+	now := time.Now()
+	var mu sync.Mutex
+	client.now = func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	}
+
+	// Concurrent calls should coalesce via singleflight and reuse the cached cert.
+	var wg sync.WaitGroup
+	certs := make([]*tls.Certificate, 8)
+	for i := range certs {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			c, err := client.getClientCertificate(context.Background(), "cluster.example.com")
+			if err != nil {
+				t.Errorf("getClientCertificate failed: %v", err)
+				return
+			}
+			certs[idx] = c
+		}(i)
+	}
+	wg.Wait()
+
+	if got := ks.calls.Load(); got != 1 {
+		t.Fatalf("expected FindPrimaryKeypair to be called once, got %d", got)
+	}
+	for i := 1; i < len(certs); i++ {
+		if certs[i] != certs[0] {
+			t.Fatalf("expected all concurrent callers to receive the same cached certificate")
+		}
+	}
+
+	// Subsequent call well before rotation threshold reuses the cert.
+	cert2, err := client.getClientCertificate(context.Background(), "cluster.example.com")
+	if err != nil {
+		t.Fatalf("second getClientCertificate: %v", err)
+	}
+	if cert2 != certs[0] {
+		t.Fatal("expected cached certificate to be reused")
+	}
+	if got := ks.calls.Load(); got != 1 {
+		t.Fatalf("expected FindPrimaryKeypair still called once, got %d", got)
+	}
+
+	// Advance time so remaining validity <= 30m (50% of 1h TTL); should rotate.
+	mu.Lock()
+	now = certs[0].Leaf.NotAfter.Add(-clientCertRotateBefore)
+	mu.Unlock()
+
+	cert3, err := client.getClientCertificate(context.Background(), "cluster.example.com")
+	if err != nil {
+		t.Fatalf("rotated getClientCertificate: %v", err)
+	}
+	if cert3 == certs[0] {
+		t.Fatal("expected certificate to rotate when remaining validity <= 30m")
+	}
+	if got := ks.calls.Load(); got != 2 {
+		t.Fatalf("expected FindPrimaryKeypair to be called twice after rotation, got %d", got)
+	}
+}
+
+func TestBuildChallengeTLSConfigMinVersion(t *testing.T) {
+	pool := x509.NewCertPool()
+	cfg := buildChallengeTLSConfig("cluster.example.com", pool, &tls.Certificate{})
+	if cfg.MinVersion != tls.VersionTLS12 {
+		t.Fatalf("expected TLS MinVersion %x, got %x", tls.VersionTLS12, cfg.MinVersion)
+	}
+}
+
+func TestBuildChallengeServerCertificateRandomSerial(t *testing.T) {
+	cert1, err := BuildChallengeServerCertificate("cluster.example.com")
+	if err != nil {
+		t.Fatalf("BuildChallengeServerCertificate 1: %v", err)
+	}
+	cert2, err := BuildChallengeServerCertificate("cluster.example.com")
+	if err != nil {
+		t.Fatalf("BuildChallengeServerCertificate 2: %v", err)
+	}
+	if cert1.Leaf.SerialNumber.Sign() <= 0 {
+		t.Fatalf("expected positive serial number, got %v", cert1.Leaf.SerialNumber)
+	}
+	if cert2.Leaf.SerialNumber.Sign() <= 0 {
+		t.Fatalf("expected positive serial number, got %v", cert2.Leaf.SerialNumber)
+	}
+	if cert1.Leaf.SerialNumber.Cmp(cert2.Leaf.SerialNumber) == 0 {
+		t.Fatalf("expected distinct random serial numbers, both were %v", cert1.Leaf.SerialNumber)
 	}
 }

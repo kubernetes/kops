@@ -30,14 +30,27 @@ import (
 	"k8s.io/kops/upup/pkg/fi/cloudup/linode/linodemetadata"
 )
 
+func TestLinodeVerifierRequiresClusterName(t *testing.T) {
+	if _, err := NewLinodeVerifier(nil); err == nil {
+		t.Fatal("expected error for nil options")
+	}
+	if _, err := NewLinodeVerifier(&LinodeVerifierOptions{}); err == nil {
+		t.Fatal("expected error for empty clusterName")
+	}
+}
+
 func TestLinodeVerifierVerifyToken(t *testing.T) {
 	verifier := &linodeVerifier{
+		clusterName: "example.k8s.local",
 		client: &fakeLinodeVerifierClient{
 			instance: &linodego.Instance{
 				ID:    101,
 				Label: "nodes-us-ord.example.k8s.local-1",
 				IPv4:  []net.IP{*ipPtr("203.0.113.15"), *ipPtr("192.168.152.10")},
-				Tags:  []string{"kops.k8s.io/instance-group:nodes-us-ord"},
+				Tags: []string{
+					TagKubernetesClusterName + ":example.k8s.local",
+					"kops.k8s.io/instance-group:nodes-us-ord",
+				},
 			},
 		},
 	}
@@ -58,8 +71,44 @@ func TestLinodeVerifierVerifyToken(t *testing.T) {
 	}
 }
 
+func TestLinodeVerifierVerifyTokenClusterMismatchAndMissing(t *testing.T) {
+	t.Run("wrong cluster tag", func(t *testing.T) {
+		verifier := &linodeVerifier{
+			clusterName: "example.k8s.local",
+			client: &fakeLinodeVerifierClient{
+				instance: &linodego.Instance{
+					ID:    101,
+					Label: "node-1",
+					IPv4:  []net.IP{*ipPtr("192.168.152.10")},
+					Tags:  []string{TagKubernetesClusterName + ":other.k8s.local"},
+				},
+			},
+		}
+		if _, err := verifier.VerifyToken(context.Background(), &http.Request{}, linodemetadata.LinodeAuthenticationTokenPrefix+"101", nil); err == nil {
+			t.Fatal("expected error for wrong cluster tag")
+		}
+	})
+
+	t.Run("missing cluster tag", func(t *testing.T) {
+		verifier := &linodeVerifier{
+			clusterName: "example.k8s.local",
+			client: &fakeLinodeVerifierClient{
+				instance: &linodego.Instance{
+					ID:    101,
+					Label: "node-1",
+					IPv4:  []net.IP{*ipPtr("192.168.152.10")},
+					Tags:  []string{"kops.k8s.io/instance-group:nodes-us-ord"},
+				},
+			},
+		}
+		if _, err := verifier.VerifyToken(context.Background(), &http.Request{}, linodemetadata.LinodeAuthenticationTokenPrefix+"101", nil); err == nil {
+			t.Fatal("expected error for missing cluster tag")
+		}
+	})
+}
+
 func TestLinodeVerifierVerifyTokenWrongPrefix(t *testing.T) {
-	verifier := &linodeVerifier{client: &fakeLinodeVerifierClient{}}
+	verifier := &linodeVerifier{clusterName: "example.k8s.local", client: &fakeLinodeVerifierClient{}}
 	_, err := verifier.VerifyToken(context.Background(), &http.Request{}, "x-other 1", nil)
 	if !errors.Is(err, bootstrap.ErrNotThisVerifier) {
 		t.Fatalf("expected ErrNotThisVerifier, got %v", err)
@@ -68,8 +117,14 @@ func TestLinodeVerifierVerifyTokenWrongPrefix(t *testing.T) {
 
 func TestLinodeVerifierVerifyTokenNoPrivateIP(t *testing.T) {
 	verifier := &linodeVerifier{
+		clusterName: "example.k8s.local",
 		client: &fakeLinodeVerifierClient{
-			instance: &linodego.Instance{ID: 101, Label: "node-1", IPv4: []net.IP{*ipPtr("203.0.113.15")}},
+			instance: &linodego.Instance{
+				ID:    101,
+				Label: "node-1",
+				IPv4:  []net.IP{*ipPtr("203.0.113.15")},
+				Tags:  []string{TagKubernetesClusterName + ":example.k8s.local"},
+			},
 		},
 	}
 
