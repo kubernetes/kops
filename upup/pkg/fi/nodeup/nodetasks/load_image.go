@@ -28,6 +28,7 @@ import (
 	"strings"
 	"time"
 
+	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/klog/v2"
 	"k8s.io/kops/pkg/backoff"
 	"k8s.io/kops/upup/pkg/fi"
@@ -109,14 +110,14 @@ func (_ *LoadImageTask) RenderLocal(t *local.LocalTarget, a, e, changes *LoadIma
 		return fmt.Errorf("no sources specified")
 	}
 
-	if !isContainerdReady() {
-		return fi.NewTryAgainLaterError("waiting for containerd to be ready")
-	}
-
 	for _, url := range urls {
 		err = importContainerImage(ctx, url, hash, t.CacheDir)
 		if err == nil {
 			return nil
+		}
+		var tryAgainLater *fi.TryAgainLaterError
+		if errors.As(err, &tryAgainLater) {
+			return err
 		}
 		klog.Warningf("error importing image from url %q: %v", url, err)
 		if errors.Is(err, errCtrImport) {
@@ -129,8 +130,17 @@ func (_ *LoadImageTask) RenderLocal(t *local.LocalTarget, a, e, changes *LoadIma
 	return err
 }
 
-func isContainerdReady() bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+// waitForContainerd polls until containerd answers. Nodeup starts containerd without blocking,
+// and a task that returns instead of polling waits out the executor's retry interval.
+func waitForContainerd(ctx context.Context) bool {
+	err := wait.PollUntilContextTimeout(ctx, 200*time.Millisecond, 30*time.Second, true, func(ctx context.Context) (bool, error) {
+		return isContainerdReady(ctx), nil
+	})
+	return err == nil
+}
+
+func isContainerdReady(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "ctr", "version")
 	cmd.Stdout = io.Discard
@@ -145,6 +155,11 @@ func importContainerImage(ctx context.Context, url string, expectedHash *hashing
 	cacheFile := filepath.Join(cacheDir, expectedHash.Hex()+"_"+utils.SanitizeString(path.Base(url)))
 	if _, err := fi.DownloadURL(ctx, url, cacheFile, expectedHash); err != nil {
 		return err
+	}
+
+	// Containerd is only needed from here on, so the download above overlaps its startup.
+	if !waitForContainerd(ctx) {
+		return fi.NewTryAgainLaterError("waiting for containerd to be ready")
 	}
 
 	// Phase 2: stream verified bytes (transparently gunzipped) to ctr.
