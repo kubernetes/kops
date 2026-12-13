@@ -831,13 +831,9 @@ func getNodeConfigFromServers(ctx context.Context, bootConfig *nodeup.BootConfig
 				IncludeNodeConfig: true,
 			}
 
-			if challengeListener != nil {
-				request.Challenge = challengeListener.CreateChallenge()
-			}
-
 			var resp nodeup.BootstrapResponse
 			// Use the caller's context, not the poll's, so the timeout does not cut a pass short.
-			err = client.Query(ctx, &request, &resp)
+			err = client.Query(ctx, challengeListener, &request, &resp)
 			if err != nil {
 				merr = multierr.Append(merr, err)
 				continue

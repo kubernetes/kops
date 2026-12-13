@@ -33,6 +33,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/klog/v2"
+	"k8s.io/kops/pkg/apis/nodeup"
 	"k8s.io/kops/pkg/bootstrap"
 	"k8s.io/kops/pkg/dns"
 	"k8s.io/kops/upup/pkg/fi"
@@ -110,7 +111,9 @@ func NewWithTLSServerName(authenticator bootstrap.Authenticator, cas []byte, bas
 	return client
 }
 
-func (b *Client) Query(ctx context.Context, req any, resp any) error {
+// Query sends the request to kops-controller and decodes the response. A non-nil challengeListener
+// creates the callback challenge of each attempt.
+func (b *Client) Query(ctx context.Context, challengeListener *bootstrap.ChallengeListener, req *nodeup.BootstrapRequest, resp *nodeup.BootstrapResponse) error {
 	// Sanity-check DNS to provide clearer diagnostic messages.
 	if ips, err := net.LookupIP(b.BaseURL.Hostname()); err != nil {
 		if dnsErr, ok := err.(*net.DNSError); ok && dnsErr.IsNotFound {
@@ -119,11 +122,6 @@ func (b *Client) Query(ctx context.Context, req any, resp any) error {
 		return err
 	} else if len(ips) == 1 && (ips[0].String() == dns.PlaceholderIP || ips[0].String() == dns.PlaceholderIPv6) {
 		return fi.NewTryAgainLaterError(fmt.Sprintf("kops-controller DNS not setup yet (placeholder IP found: %v)", ips))
-	}
-
-	reqBytes, err := json.Marshal(req)
-	if err != nil {
-		return err
 	}
 
 	bootstrapURL := b.BaseURL
@@ -136,6 +134,16 @@ func (b *Client) Query(ctx context.Context, req any, resp any) error {
 
 	var response *http.Response
 	done, err := vfs.RetryWithBackoff(backoff, func() (bool, error) {
+		// The node answers a challenge once, and a failed attempt may have used it.
+		attempt := *req
+		if challengeListener != nil {
+			attempt.Challenge = challengeListener.CreateChallenge()
+		}
+		reqBytes, marshalErr := json.Marshal(&attempt)
+		if marshalErr != nil {
+			return false, marshalErr
+		}
+
 		httpReq, reqErr := http.NewRequestWithContext(ctx, "POST", bootstrapURL.String(), bytes.NewReader(reqBytes))
 		if reqErr != nil {
 			return false, reqErr

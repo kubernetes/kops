@@ -130,10 +130,7 @@ func (b *BootstrapClientTask) Run(c *fi.NodeupContext) error {
 
 	var resp nodeup.BootstrapResponse
 	if len(b.Servers) == 0 {
-		if challengeListener != nil {
-			req.Challenge = challengeListener.CreateChallenge()
-		}
-		if err := b.Client.Query(ctx, &req, &resp); err != nil {
+		if err := b.Client.Query(ctx, challengeListener, &req, &resp); err != nil {
 			return err
 		}
 	} else {
@@ -146,10 +143,7 @@ func (b *BootstrapClientTask) Run(c *fi.NodeupContext) error {
 				continue
 			}
 			b.Client.BaseURL = *u
-			if challengeListener != nil {
-				req.Challenge = challengeListener.CreateChallenge()
-			}
-			if err := b.Client.Query(ctx, &req, &resp); err != nil {
+			if err := b.Client.Query(ctx, challengeListener, &req, &resp); err != nil {
 				errs = append(errs, err)
 				continue
 			}
