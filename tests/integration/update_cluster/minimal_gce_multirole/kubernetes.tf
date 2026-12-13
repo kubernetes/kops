@@ -365,6 +365,9 @@ resource "google_compute_firewall" "master-to-node-minimal-gce-multirole-example
 
 resource "google_compute_firewall" "node-to-master-minimal-gce-multirole-example-com" {
   allow {
+    protocol = "icmp"
+  }
+  allow {
     ports    = ["10249"]
     protocol = "tcp"
   }
