@@ -1,4 +1,4 @@
-module github.com/kubernetes/kops/tools/metal/dhcp
+module k8s.io/kops/tests/e2e/tools/metal/dhcp
 
 go 1.27.5
 

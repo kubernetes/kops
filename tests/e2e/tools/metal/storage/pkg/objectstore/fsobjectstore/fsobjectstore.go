@@ -31,10 +31,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/kubernetes/kops/tools/metal/storage/pkg/objectstore"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"k8s.io/klog/v2"
+	"k8s.io/kops/tests/e2e/tools/metal/storage/pkg/objectstore"
 )
 
 type FilesystemObjectStore struct {
