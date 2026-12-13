@@ -291,3 +291,41 @@ func (e *NetworkLoadBalancerListener) TerraformName() string {
 	tfName := fmt.Sprintf("%v-%v", e.NetworkLoadBalancer.TerraformName(), e.Port)
 	return tfName
 }
+
+// deleteNLBListener tracks a listener that we're going to delete
+// It implements fi.CloudupDeletion
+type deleteNLBListener struct {
+	obj elbv2types.Listener
+}
+
+var _ fi.CloudupDeletion = (*deleteNLBListener)(nil)
+
+func (d *deleteNLBListener) Delete(t fi.CloudupTarget) error {
+	ctx := context.TODO()
+
+	awsTarget, ok := t.(*awsup.AWSAPITarget)
+	if !ok {
+		return fmt.Errorf("unexpected target type for deletion: %T", t)
+	}
+
+	klog.V(2).Infof("deleting load balancer listener %q", d.Item())
+	if _, err := awsTarget.Cloud.ELBV2().DeleteListener(ctx, &elbv2.DeleteListenerInput{
+		ListenerArn: d.obj.ListenerArn,
+	}); err != nil {
+		return fmt.Errorf("error deleting load balancer listener %q: %w", d.Item(), err)
+	}
+
+	return nil
+}
+
+func (d *deleteNLBListener) TaskName() string {
+	return "network-load-balancer-listener"
+}
+
+func (d *deleteNLBListener) Item() string {
+	return fmt.Sprintf("%s: port=%d", aws.ToString(d.obj.ListenerArn), aws.ToInt32(d.obj.Port))
+}
+
+func (d *deleteNLBListener) DeferDeletion() bool {
+	return true
+}

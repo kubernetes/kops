@@ -366,11 +366,13 @@ func (b *APILoadBalancerBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 
 	var lbSG *awstasks.SecurityGroup
 	{
+		// Port 8443 is always in scope for rule removal, so that the rules of the secondary listener
+		// are removed when the cluster has no custom certificate.
 		lbSG = &awstasks.SecurityGroup{
 			Name:             new(b.ELBSecurityGroupName("api")),
 			Lifecycle:        b.SecurityLifecycle,
 			Description:      new("Security group for api ELB"),
-			RemoveExtraRules: []string{"port=443"},
+			RemoveExtraRules: []string{"port=443", "port=8443"},
 			VPC:              b.LinkToVPC(),
 		}
 		lbSG.Tags = b.CloudTags(*lbSG.Name, false)
@@ -433,8 +435,6 @@ func (b *APILoadBalancerBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 					Protocol:      new("tcp"),
 					SecurityGroup: lbSG,
 				}
-				lbSG.RemoveExtraRules = append(lbSG.RemoveExtraRules, "port=8443")
-
 				t.SetCidrOrPrefix(cidr)
 				AddDirectionalGroupRule(c, t)
 			}
