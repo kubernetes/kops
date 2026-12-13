@@ -26,5 +26,6 @@ type AuthToken struct {
 	Data []byte `json:"data,omitempty"`
 }
 
-// AudienceNodeAuthentication is used in case we have multiple audiences using the TPM in future
+// AudienceNodeAuthentication is used in case we have multiple audiences using the TPM in future.
+// It is also the context of ML-DSA signatures.
 const AudienceNodeAuthentication = "kops.k8s.io/node-bootstrap"

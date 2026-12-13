@@ -262,11 +262,11 @@ DIR=/etc/kubernetes/kops/pki/machine/
 mkdir -p ${DIR}
 
 if [[ ! -f "${DIR}/private.pem" ]]; then
-  openssl ecparam -name prime256v1 -genkey -noout -out "${DIR}/private.pem"
+  openssl ecparam -name secp384r1 -genkey -noout -out "${DIR}/private.pem"
 fi
 
-if [[ ! -f "${DIR}/public.pem" ]]; then
-  openssl ec -in "${DIR}/private.pem" -pubout -out "${DIR}/public.pem"
+if [[ ! -s "${DIR}/public.pem" ]]; then
+  openssl pkey -in "${DIR}/private.pem" -pubout -out "${DIR}/public.pem"
 fi
 `
 
