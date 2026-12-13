@@ -127,6 +127,9 @@ func (b *AutoscalingGroupModelBuilder) buildInstanceTemplate(c *fi.CloudupModelB
 		if volumeThroughput > 0 {
 			t.BootDiskThroughput = new(int64(volumeThroughput))
 		}
+		if fi.ValueOf(ig.Spec.NestedVirtualization) {
+			t.EnableNestedVirtualization = new(true)
+		}
 
 		if startupScript != nil {
 			if gce.UseStartupScript(b.Cluster.Spec.CloudProvider.GCE, ig) {

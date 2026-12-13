@@ -51,11 +51,12 @@ type InstanceTemplate struct {
 
 	Lifecycle fi.Lifecycle
 
-	Network              *Network
-	Tags                 []string
-	Labels               map[string]string
-	Preemptible          *bool
-	GCPProvisioningModel *string
+	Network                    *Network
+	Tags                       []string
+	Labels                     map[string]string
+	Preemptible                *bool
+	GCPProvisioningModel       *string
+	EnableNestedVirtualization *bool
 
 	BootDiskImage      *string
 	BootDiskSizeGB     *int64
@@ -146,6 +147,7 @@ func (e *InstanceTemplate) Find(c *fi.CloudupContext) (*InstanceTemplate, error)
 			actual.Preemptible = &p.Scheduling.Preemptible
 			actual.GCPProvisioningModel = &p.Scheduling.ProvisioningModel
 		}
+		actual.EnableNestedVirtualization = new(p.AdvancedMachineFeatures != nil && p.AdvancedMachineFeatures.EnableNestedVirtualization)
 		if len(p.NetworkInterfaces) != 0 {
 			ni := p.NetworkInterfaces[0]
 			actual.Network = &Network{Name: new(lastComponent(ni.Network))}
@@ -476,6 +478,12 @@ func (e *InstanceTemplate) mapToGCE(project string, region string) (*compute.Ins
 		},
 	}
 
+	if fi.ValueOf(e.EnableNestedVirtualization) {
+		i.Properties.AdvancedMachineFeatures = &compute.AdvancedMachineFeatures{
+			EnableNestedVirtualization: true,
+		}
+	}
+
 	return i, nil
 }
 
@@ -564,19 +572,20 @@ func (_ *InstanceTemplate) RenderGCE(t *gce.GCEAPITarget, a, e, changes *Instanc
 }
 
 type terraformInstanceTemplate struct {
-	Lifecycle         *terraform.Lifecycle                     `cty:"lifecycle"`
-	NamePrefix        string                                   `cty:"name_prefix"`
-	Region            *string                                  `cty:"region"`
-	CanIPForward      bool                                     `cty:"can_ip_forward"`
-	MachineType       string                                   `cty:"machine_type"`
-	ServiceAccounts   []*terraformTemplateServiceAccount       `cty:"service_account"`
-	Scheduling        *terraformScheduling                     `cty:"scheduling"`
-	Disks             []*terraformInstanceTemplateAttachedDisk `cty:"disk"`
-	Labels            map[string]string                        `cty:"labels"`
-	NetworkInterfaces []*terraformNetworkInterface             `cty:"network_interface"`
-	Metadata          map[string]*terraformWriter.Literal      `cty:"metadata"`
-	Tags              []string                                 `cty:"tags"`
-	GuestAccelerator  []*terraformGuestAccelerator             `cty:"guest_accelerator"`
+	Lifecycle               *terraform.Lifecycle                     `cty:"lifecycle"`
+	NamePrefix              string                                   `cty:"name_prefix"`
+	Region                  *string                                  `cty:"region"`
+	CanIPForward            bool                                     `cty:"can_ip_forward"`
+	MachineType             string                                   `cty:"machine_type"`
+	ServiceAccounts         []*terraformTemplateServiceAccount       `cty:"service_account"`
+	Scheduling              *terraformScheduling                     `cty:"scheduling"`
+	AdvancedMachineFeatures *terraformAdvancedMachineFeatures        `cty:"advanced_machine_features"`
+	Disks                   []*terraformInstanceTemplateAttachedDisk `cty:"disk"`
+	Labels                  map[string]string                        `cty:"labels"`
+	NetworkInterfaces       []*terraformNetworkInterface             `cty:"network_interface"`
+	Metadata                map[string]*terraformWriter.Literal      `cty:"metadata"`
+	Tags                    []string                                 `cty:"tags"`
+	GuestAccelerator        []*terraformGuestAccelerator             `cty:"guest_accelerator"`
 }
 
 type terraformTemplateServiceAccount struct {
@@ -589,6 +598,10 @@ type terraformScheduling struct {
 	OnHostMaintenance string `cty:"on_host_maintenance"`
 	Preemptible       bool   `cty:"preemptible"`
 	ProvisioningModel string `cty:"provisioning_model"`
+}
+
+type terraformAdvancedMachineFeatures struct {
+	EnableNestedVirtualization bool `cty:"enable_nested_virtualization"`
 }
 
 type terraformInstanceTemplateAttachedDisk struct {
@@ -755,6 +768,12 @@ func (_ *InstanceTemplate) RenderTerraform(t *terraform.TerraformTarget, a, e, c
 			OnHostMaintenance: i.Properties.Scheduling.OnHostMaintenance,
 			Preemptible:       i.Properties.Scheduling.Preemptible,
 			ProvisioningModel: i.Properties.Scheduling.ProvisioningModel,
+		}
+	}
+
+	if i.Properties.AdvancedMachineFeatures != nil && i.Properties.AdvancedMachineFeatures.EnableNestedVirtualization {
+		tf.AdvancedMachineFeatures = &terraformAdvancedMachineFeatures{
+			EnableNestedVirtualization: true,
 		}
 	}
 
