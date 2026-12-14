@@ -21,6 +21,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -29,6 +30,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"k8s.io/kops/upup/pkg/fi"
 	"k8s.io/kops/upup/pkg/fi/nodeup/local"
@@ -147,5 +149,46 @@ func TestLoadImageTask_WaitsForContainerd(t *testing.T) {
 	expected := []string{"download", "version", "version", "version", "--namespace k8s.io images import -"}
 	if actual := strings.Split(strings.TrimSpace(string(calls)), "\n"); !reflect.DeepEqual(actual, expected) {
 		t.Fatalf("unexpected calls.  expected=%q, actual=%q", expected, actual)
+	}
+}
+
+// hungCtr stands in for a containerd that answers "ctr version" and never finishes an import.
+const hungCtr = `#!/bin/sh
+case "$1" in
+version)
+	;;
+*)
+	exec sleep 10
+	;;
+esac
+`
+
+func TestLoadImageTask_ImportTimeout(t *testing.T) {
+	ctrDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(ctrDir, "ctr"), []byte(hungCtr), 0o755); err != nil { //nolint:gosec // The fake ctr must be executable.
+		t.Fatalf("writing fake ctr: %v", err)
+	}
+	t.Setenv("PATH", ctrDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	timeout := ctrImportTimeout
+	ctrImportTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { ctrImportTimeout = timeout })
+
+	image := []byte("image archive")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(image)
+	}))
+	defer server.Close()
+
+	hash := sha256.Sum256(image)
+	task := &LoadImageTask{
+		Sources: []string{server.URL + "/image.tar"},
+		Hash:    hex.EncodeToString(hash[:]),
+	}
+	target := &local.LocalTarget{CacheDir: t.TempDir()}
+
+	err := task.RenderLocal(target, nil, task, task)
+	if !errors.Is(err, errCtrImport) || !strings.Contains(err.Error(), "did not finish within") {
+		t.Fatalf("RenderLocal() error = %v, expected an import timeout", err)
 	}
 }

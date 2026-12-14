@@ -42,6 +42,10 @@ import (
 // repeated downloads, not failures inside containerd.
 var errCtrImport = errors.New("ctr import failed")
 
+// ctrImportTimeout bounds one "ctr images import" run. An import that takes longer is treated as
+// hung: the task fails and the executor retries it. It is a variable so tests can shorten it.
+var ctrImportTimeout = time.Minute
+
 // LoadImageTask is responsible for downloading a docker image
 type LoadImageTask struct {
 	Name    string
@@ -179,9 +183,14 @@ func importContainerImage(ctx context.Context, url string, expectedHash *hashing
 	human := strings.Join(args, " ")
 
 	klog.Infof("running command %s", human)
-	cmd := exec.Command(args[0], args[1:]...)
+	ctx, cancel := context.WithTimeout(ctx, ctrImportTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Stdin = reader
 	if output, err := cmd.CombinedOutput(); err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return fmt.Errorf("%w: '%s' did not finish within %v: %v: %s", errCtrImport, human, ctrImportTimeout, err, string(output))
+		}
 		return fmt.Errorf("%w: error loading docker image with '%s': %v: %s", errCtrImport, human, err, string(output))
 	}
 	return nil
