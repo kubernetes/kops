@@ -61,7 +61,15 @@ func (v KubernetesVersion) Version() semver.Version {
 // IsBaseURL checks if the version string is a URL, rather than a version identifier.
 // URLs are typically used for CI builds and during development.
 func IsBaseURL(kubernetesVersion string) bool {
-	return strings.HasPrefix(kubernetesVersion, "http:") || strings.HasPrefix(kubernetesVersion, "https:") || strings.HasPrefix(kubernetesVersion, "s3:") || strings.HasPrefix(kubernetesVersion, "memfs:")
+	scheme, _, found := strings.Cut(kubernetesVersion, ":")
+	if !found {
+		return false
+	}
+	switch scheme {
+	case "http", "https", "s3", "gs", "azureblob", "memfs":
+		return true
+	}
+	return false
 }
 
 // IsBaseURL checks if the version string is a URL, rather than a version identifier.

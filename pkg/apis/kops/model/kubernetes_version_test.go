@@ -29,6 +29,8 @@ func TestIsBaseURL(t *testing.T) {
 		{"https://example.com/kubernetes/v1.34.0", true},
 		{"memfs://tests/kubernetes/v1.34.0", true},
 		{"s3://bucket/kubernetes/v1.34.0", true},
+		{"gs://bucket/kubernetes/v1.34.0", true},
+		{"azureblob://container/kubernetes/v1.34.0", true},
 	}
 	for _, test := range tests {
 		if got := IsBaseURL(test.version); got != test.want {
