@@ -10,6 +10,7 @@ ControlPlaneConfig:
     cloudProvider: aws
   KubeScheduler:
     image: SomeImage
+  RequestHeader: {}
 FileAssets:
 - content: user,token
   name: tokens
