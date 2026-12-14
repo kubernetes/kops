@@ -236,6 +236,21 @@ type ControlPlaneConfig struct {
 	KubeControllerManager kops.KubeControllerManagerConfig
 	// KubeScheduler is the configuration for the kube-scheduler.
 	KubeScheduler kops.KubeSchedulerConfig
+	// RequestHeader is how the kube-apiserver identifies the user of a request that it proxies.
+	RequestHeader RequestHeaderAuthentication
+}
+
+// RequestHeaderAuthentication holds the kube-apiserver request header authentication settings.
+// The kube-apiserver publishes the same values in the extension-apiserver-authentication ConfigMap.
+type RequestHeaderAuthentication struct {
+	// AllowedNames are the client certificate common names that may set the headers.
+	AllowedNames []string `json:"allowedNames,omitempty"`
+	// UsernameHeaders are the headers that carry the username.
+	UsernameHeaders []string `json:"usernameHeaders,omitempty"`
+	// GroupHeaders are the headers that carry the groups.
+	GroupHeaders []string `json:"groupHeaders,omitempty"`
+	// ExtraHeaderPrefixes are the prefixes of the headers that carry extra user information.
+	ExtraHeaderPrefixes []string `json:"extraHeaderPrefixes,omitempty"`
 }
 
 func NewConfig(cluster *kops.Cluster, instanceGroup *kops.InstanceGroup) (*Config, *BootConfig) {
@@ -441,6 +456,14 @@ func NewConfig(cluster *kops.Cluster, instanceGroup *kops.InstanceGroup) (*Confi
 			config.APIServerConfig = &APIServerConfig{
 				ClusterDNSDomain: cluster.Spec.ClusterDNSDomain,
 			}
+		}
+	}
+	if config.ControlPlaneConfig != nil {
+		config.ControlPlaneConfig.RequestHeader = RequestHeaderAuthentication{
+			AllowedNames:        cluster.Spec.KubeAPIServer.RequestheaderAllowedNames,
+			UsernameHeaders:     cluster.Spec.KubeAPIServer.RequestheaderUsernameHeaders,
+			GroupHeaders:        cluster.Spec.KubeAPIServer.RequestheaderGroupHeaders,
+			ExtraHeaderPrefixes: cluster.Spec.KubeAPIServer.RequestheaderExtraHeaderPrefixes,
 		}
 	}
 

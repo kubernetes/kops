@@ -78,7 +78,7 @@ func (b *KubeControllerManagerBuilder) Build(c *fi.NodeupModelBuilderContext) er
 	}
 
 	{
-		pod, err := b.buildPod(&kcm)
+		pod, err := b.buildPod(&kcm, b.BuildRequestHeaderFlags(c, pathSrvKCM))
 		if err != nil {
 			return fmt.Errorf("error building kube-controller-manager pod: %v", err)
 		}
@@ -150,7 +150,7 @@ func (b *KubeControllerManagerBuilder) writeServerCertificate(c *fi.NodeupModelB
 }
 
 // buildPod is responsible for building the kubernetes manifest for the controller-manager
-func (b *KubeControllerManagerBuilder) buildPod(kcm *kops.KubeControllerManagerConfig) (*v1.Pod, error) {
+func (b *KubeControllerManagerBuilder) buildPod(kcm *kops.KubeControllerManagerConfig, requestHeaderFlags []string) (*v1.Pod, error) {
 	pathSrvKCM := filepath.Join(b.PathSrvKubernetes(), "kube-controller-manager")
 
 	flags, err := flagbuilder.BuildFlagsList(kcm)
@@ -162,6 +162,7 @@ func (b *KubeControllerManagerBuilder) buildPod(kcm *kops.KubeControllerManagerC
 	for _, flag := range []string{"", "authentication-", "authorization-"} {
 		flags = append(flags, "--"+flag+"kubeconfig="+"/var/lib/kube-controller-manager/kubeconfig")
 	}
+	flags = append(flags, requestHeaderFlags...)
 
 	// Configure CA certificate to be used to sign keys
 	flags = append(flags, []string{

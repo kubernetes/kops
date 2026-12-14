@@ -77,6 +77,15 @@ func TestKubeSchedulerBuilder(t *testing.T) {
 	})
 }
 
+// TestLocalOnlyAPIServerSchedulerBuilder covers a kube-scheduler in a multi-role instance group,
+// beside an API server that only serves it.
+func TestLocalOnlyAPIServerSchedulerBuilder(t *testing.T) {
+	RunGoldenTest(t, "tests/golden/local-only-apiserver", "kube-scheduler", func(nodeupModelContext *NodeupModelContext, target *fi.NodeupModelBuilderContext) error {
+		builder := KubeSchedulerBuilder{NodeupModelContext: nodeupModelContext}
+		return builder.Build(target)
+	})
+}
+
 func TestKubeSchedulerBuilderAMD64(t *testing.T) {
 	RunGoldenTest(t, "tests/golden/side-loading", "kube-scheduler-amd64", func(nodeupModelContext *NodeupModelContext, target *fi.NodeupModelBuilderContext) error {
 		builder := KubeSchedulerBuilder{NodeupModelContext: nodeupModelContext}

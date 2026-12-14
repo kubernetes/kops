@@ -80,7 +80,8 @@ func (b *KubeSchedulerBuilder) Build(c *fi.NodeupModelBuilderContext) error {
 	}
 
 	{
-		pod, err := b.buildPod(&kubeScheduler)
+		pathSrvScheduler := filepath.Join(b.PathSrvKubernetes(), "kube-scheduler")
+		pod, err := b.buildPod(&kubeScheduler, b.BuildRequestHeaderFlags(c, pathSrvScheduler))
 		if err != nil {
 			return fmt.Errorf("error building kube-scheduler pod: %v", err)
 		}
@@ -185,7 +186,7 @@ func (b *KubeSchedulerBuilder) writeServerCertificate(c *fi.NodeupModelBuilderCo
 }
 
 // buildPod is responsible for constructing the pod specification
-func (b *KubeSchedulerBuilder) buildPod(kubeScheduler *kops.KubeSchedulerConfig) (*v1.Pod, error) {
+func (b *KubeSchedulerBuilder) buildPod(kubeScheduler *kops.KubeSchedulerConfig, requestHeaderFlags []string) (*v1.Pod, error) {
 	pathSrvScheduler := filepath.Join(b.PathSrvKubernetes(), "kube-scheduler")
 
 	flags, err := flagbuilder.BuildFlagsList(kubeScheduler)
@@ -196,12 +197,12 @@ func (b *KubeSchedulerBuilder) buildPod(kubeScheduler *kops.KubeSchedulerConfig)
 	flags = append(flags, "--config="+"/var/lib/kube-scheduler/config.yaml")
 
 	// Make sure the scheduler always looks up its authentication configuration from the API server.
-	flags = append(flags, "--authentication-tolerate-lookup-failure=false")
 	flags = append(flags, "--authentication-skip-lookup=false")
 	// Add kubeconfig flags
 	for _, flag := range []string{"authentication-", "authorization-"} {
 		flags = append(flags, "--"+flag+"kubeconfig="+wellknownpaths.KubeSchedulerKubeConfig)
 	}
+	flags = append(flags, requestHeaderFlags...)
 
 	pod := &v1.Pod{
 		TypeMeta: metav1.TypeMeta{

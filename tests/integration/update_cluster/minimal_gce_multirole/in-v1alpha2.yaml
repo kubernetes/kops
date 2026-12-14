@@ -164,6 +164,26 @@ spec:
     - us-test1-a
 
 ---
+# kube-controller-manager and kube-scheduler without an API server beside them.
+apiVersion: kops.k8s.io/v1alpha2
+kind: InstanceGroup
+metadata:
+  creationTimestamp: "2017-01-01T00:00:00Z"
+  labels:
+    kops.k8s.io/cluster: minimal-gce-multirole.example.com
+  name: controllers-us-test1-a
+spec:
+  image: ubuntu-os-cloud/ubuntu-2604-resolute-amd64-v20221018
+  machineType: e2-standard-2
+  maxSize: 1
+  minSize: 1
+  role: KubeControllerManager,Scheduler
+  subnets:
+    - us-test1
+  zones:
+    - us-test1-a
+
+---
 apiVersion: kops.k8s.io/v1alpha2
 kind: InstanceGroup
 metadata:

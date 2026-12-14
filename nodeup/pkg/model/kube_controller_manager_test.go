@@ -30,6 +30,16 @@ func TestKubeControllerManagerBuilder(t *testing.T) {
 	})
 }
 
+// TestDedicatedKubeControllerManagerBuilder covers a kube-controller-manager on an instance
+// without an API server. It must get its request header authentication settings from flags, as
+// it cannot start while it waits for a remote API server to provide them.
+func TestDedicatedKubeControllerManagerBuilder(t *testing.T) {
+	RunGoldenTest(t, "tests/golden/dedicated-kube-controller-manager", "kube-controller-manager", func(nodeupModelContext *NodeupModelContext, target *fi.NodeupModelBuilderContext) error {
+		builder := KubeControllerManagerBuilder{NodeupModelContext: nodeupModelContext}
+		return builder.Build(target)
+	})
+}
+
 func TestKubeControllerManagerBuilderAMD64(t *testing.T) {
 	RunGoldenTest(t, "tests/golden/side-loading", "kube-controller-manager-amd64", func(nodeupModelContext *NodeupModelContext, target *fi.NodeupModelBuilderContext) error {
 		builder := KubeControllerManagerBuilder{NodeupModelContext: nodeupModelContext}
