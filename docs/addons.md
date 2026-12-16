@@ -274,6 +274,20 @@ spec:
 
 This requires that cert-manager is installed in the cluster.
 
+##### Resource requests
+
+{{ kops_feature_table(kops_added_default='1.38') }}
+
+`cpuRequest` and `memoryRequest` for the `metrics-server` pods can be configured. If not set, they default to `100m` and `200Mi` respectively.
+
+```yaml
+spec:
+  metricsServer:
+    enabled: true
+    cpuRequest: 25m
+    memoryRequest: 50Mi
+```
+
 
 
 #### Node local DNS cache
