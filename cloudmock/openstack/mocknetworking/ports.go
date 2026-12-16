@@ -252,17 +252,29 @@ func (m *MockClient) updatePort(w http.ResponseWriter, r *http.Request) {
 	}
 	portID := parts[1]
 
-	if _, ok := m.ports[portID]; !ok {
+	port, ok := m.ports[portID]
+	if !ok {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	port := m.ports[portID]
 
-	deviceID := update.Port.DeviceID
-	if deviceID != nil {
-		port.DeviceID = fi.ValueOf(deviceID)
+	if update.Port.Name != nil {
+		port.Name = *update.Port.Name
+	}
+	if update.Port.DeviceID != nil {
+		port.DeviceID = fi.ValueOf(update.Port.DeviceID)
 	}
 	m.ports[portID] = port
 
+	resp := portGetResponse{
+		Port: port,
+	}
+	respB, err := json.Marshal(resp)
+	if err != nil {
+		panic(fmt.Sprintf("failed to marshal %+v", resp))
+	}
 	w.WriteHeader(http.StatusOK)
+	if _, err := w.Write(respB); err != nil {
+		panic("failed to write body")
+	}
 }
