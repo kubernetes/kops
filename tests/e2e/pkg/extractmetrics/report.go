@@ -183,7 +183,11 @@ func FormatEvents(report *Report) string {
 // buildReport assembles sorted per-node metrics, phase durations, and per-role summary statistics from collected node builders.
 func buildReport(builders map[string]*nodeBuilder) *Report {
 	names := make([]string, 0, len(builders))
-	for name := range builders {
+	for name, b := range builders {
+		// Report only nodes that registered and became Ready.
+		if !b.hasEvent(EventNodeRegistered) || !b.hasEvent(EventNodeReady) {
+			continue
+		}
 		names = append(names, name)
 	}
 	sort.Strings(names)

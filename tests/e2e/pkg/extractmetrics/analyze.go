@@ -21,7 +21,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
 	"time"
 
 	"k8s.io/kops/pkg/dump"
@@ -108,6 +107,10 @@ func (b *nodeBuilder) refTime() time.Time {
 // Analyze inspects an artifacts directory produced by kops toolbox dump / kubetest2-kops
 // and returns per-node events, derived phase durations, and aggregate metrics.
 func Analyze(artifactsDir string) (*Report, error) {
+	if _, err := os.Stat(artifactsDir); err != nil {
+		return nil, fmt.Errorf("reading artifacts directory: %w", err)
+	}
+
 	builders := make(map[string]*nodeBuilder)
 	getOrCreate := func(name string) *nodeBuilder {
 		if b, ok := builders[name]; ok {
@@ -126,9 +129,6 @@ func Analyze(artifactsDir string) (*Report, error) {
 	}
 	if err := parseK8sNodes(artifactsDir, getOrCreate); err != nil {
 		return nil, fmt.Errorf("parsing cluster-info/nodes.yaml: %w", err)
-	}
-	if err := discoverNodeDirs(artifactsDir, getOrCreate); err != nil {
-		return nil, fmt.Errorf("discovering node log directories: %w", err)
 	}
 
 	// Parse per-node host logs now that reference timestamps (for year inference) are loaded.
@@ -162,28 +162,6 @@ func Analyze(artifactsDir string) (*Report, error) {
 	}
 
 	return buildReport(builders), nil
-}
-
-// discoverNodeDirs registers any per-node log subdirectories in artifactsDir that contain journal or nodeup logs.
-func discoverNodeDirs(artifactsDir string, getOrCreate func(string) *nodeBuilder) error {
-	entries, err := os.ReadDir(artifactsDir)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		name := entry.Name()
-		if name == "cluster-info" || name == "otlp" || strings.HasPrefix(name, "_") {
-			continue
-		}
-		dir := filepath.Join(artifactsDir, name)
-		if fileExists(filepath.Join(dir, "journal.log")) || fileExists(filepath.Join(dir, "kops-configuration.log")) {
-			getOrCreate(name)
-		}
-	}
-	return nil
 }
 
 // parseKlogTimestamp parses a klog line prefix (e.g. "I1211 22:39:07.865201") and resolves its year against ref.
@@ -221,10 +199,4 @@ func absDuration(d time.Duration) time.Duration {
 		return -d
 	}
 	return d
-}
-
-// fileExists reports whether p exists and is a non-directory file.
-func fileExists(p string) bool {
-	info, err := os.Stat(p)
-	return err == nil && !info.IsDir()
 }
