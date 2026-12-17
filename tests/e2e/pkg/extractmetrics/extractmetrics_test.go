@@ -272,34 +272,83 @@ func TestYearRolloverAndISOJournal(t *testing.T) {
 	}
 }
 
-func TestUnregisteredNodePartialMetrics(t *testing.T) {
+func TestOnlyRegisteredReadyNodesReported(t *testing.T) {
 	dir := t.TempDir()
 
+	// node-1 registered and became Ready. The bastion never registers, node-old was replaced
+	// and only its events remain, and node-stuck registered without becoming Ready.
 	writeTestFile(t, dir, "cloud-instance-groups.yaml", `
 - instanceGroup: nodes-us-west2-b
   instances:
   - creationTimestamp: "2026-12-11T22:00:00Z"
-    id: https://www.googleapis.com/compute/v1/projects/p/zones/us-west2-b/instances/stuck-node-abcd
-    machineType: e2-standard-2
+    id: node-1
+    node: node-1
     roles:
     - node
+  - creationTimestamp: "2026-12-11T22:00:00Z"
+    id: node-stuck
+    node: node-stuck
+    roles:
+    - node
+- instanceGroup: bastions
+  instances:
+  - creationTimestamp: "2026-12-11T22:00:00Z"
+    id: bastion-1
+    roles:
+    - bastion
 `)
-	writeTestFile(t, dir, "stuck-node-abcd/kern.log", "Dec 11 22:00:25.500000 localhost kernel: Linux version 7.0.0\n")
+	writeTestFile(t, dir, "cluster-info/nodes.yaml", `
+apiVersion: v1
+kind: NodeList
+items:
+- metadata:
+    name: node-1
+    creationTimestamp: "2026-12-11T22:01:00Z"
+  status:
+    conditions:
+    - type: Ready
+      status: "True"
+      lastTransitionTime: "2026-12-11T22:01:30Z"
+- metadata:
+    name: node-stuck
+    creationTimestamp: "2026-12-11T22:01:00Z"
+  status:
+    conditions:
+    - type: Ready
+      status: "False"
+      lastTransitionTime: "2026-12-11T22:01:00Z"
+`)
+	writeTestFile(t, dir, "cluster-info/default/events.yaml", `
+apiVersion: v1
+kind: EventList
+items:
+- involvedObject:
+    kind: Node
+    name: node-old
+  reason: NodeReady
+  firstTimestamp: "2026-12-11T21:00:00Z"
+`)
+	writeTestFile(t, dir, "bastion-1/journal.log", "Dec 11 22:00:10.000000 bastion-1 kernel: Linux version 7.0.0\n")
 
 	report, err := Analyze(dir)
 	if err != nil {
 		t.Fatalf("Analyze failed: %v", err)
 	}
-	if len(report.Nodes) != 1 {
-		t.Fatalf("got %d nodes, want 1", len(report.Nodes))
+	if len(report.Nodes) != 1 || report.Nodes[0].Name != "node-1" {
+		t.Fatalf("got nodes %+v, want only node-1", report.Nodes)
 	}
-	n := report.Nodes[0]
-	if n.Name != "stuck-node-abcd" || n.Ready {
-		t.Fatalf("unexpected node: %+v", n)
+	// Only the bastion has a kernel boot time, so its role and that metric must be absent.
+	if _, ok := report.Summary["bastion"]; ok {
+		t.Errorf("summary has a bastion role: %+v", report.Summary["bastion"])
 	}
-	assertApprox(t, "vm->kern", n.Durations[MetricInstanceToKernelBoot], 25.5, 0.05)
-	if _, ok := n.Durations[MetricInstanceToReady]; ok {
-		t.Errorf("expected no total ready duration for unregistered node")
+	if s, ok := report.Summary["all"][MetricInstanceToKernelBoot]; ok {
+		t.Errorf("summary has %s from an unreported node: %+v", MetricInstanceToKernelBoot, s)
+	}
+}
+
+func TestAnalyzeMissingArtifactsDir(t *testing.T) {
+	if _, err := Analyze(filepath.Join(t.TempDir(), "missing")); err == nil {
+		t.Fatalf("Analyze succeeded on a missing artifacts directory")
 	}
 }
 
@@ -314,6 +363,19 @@ func TestDuplicateEventsRetainedAndFirstUsedForMetrics(t *testing.T) {
     node: node-1
     roles:
     - node
+`)
+	writeTestFile(t, dir, "cluster-info/nodes.yaml", `
+apiVersion: v1
+kind: NodeList
+items:
+- metadata:
+    name: node-1
+    creationTimestamp: "2026-12-11T22:01:00Z"
+  status:
+    conditions:
+    - type: Ready
+      status: "True"
+      lastTransitionTime: "2026-12-11T22:01:30Z"
 `)
 
 	writeTestFile(t, dir, "node-1/journal.log", strings.Join([]string{
