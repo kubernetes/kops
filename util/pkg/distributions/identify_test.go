@@ -23,6 +23,23 @@ import (
 	"testing"
 )
 
+func TestDefaultSSHUser(t *testing.T) {
+	for image, want := range map[string]string{
+		"Debian GNU/Linux 13":        "admin",
+		"Ubuntu 24.04 LTS":           "ubuntu",
+		"Amazon Linux 2023":          "ec2-user",
+		"al2027-preview":             "ec2-user",
+		"Red Hat Enterprise Linux 9": "ec2-user",
+		"Fedora CoreOS":              "core",
+		"Fedora 42":                  "fedora",
+		"custom-ubuntu":              "",
+	} {
+		if got := DefaultSSHUser(image); got != want {
+			t.Errorf("DefaultSSHUser(%q) = %q, want %q", image, got, want)
+		}
+	}
+}
+
 func TestFindDistribution(t *testing.T) {
 	tests := []struct {
 		rootfs   string
