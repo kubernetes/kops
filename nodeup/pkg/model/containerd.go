@@ -532,6 +532,10 @@ func (b *ContainerdBuilder) buildContainerdConfig() (string, error) {
 		appendGVisorRuntimeConfig(config.Table("plugins", "io.containerd.cri.v1.runtime", "containerd", "runtimes"))
 	}
 
+	if b.InstallKataRuntime() {
+		appendKataRuntimeConfig(config.Table("plugins", "io.containerd.cri.v1.runtime", "containerd", "runtimes"), b.NodeupConfig.Kata)
+	}
+
 	if err := applyConfigAdditions(config, containerd.ConfigAdditions); err != nil {
 		return "", fmt.Errorf("applying ConfigAdditions to containerd config: %w", err)
 	}
@@ -620,6 +624,20 @@ func appendGVisorRuntimeConfig(runtimes *tomlwriter.Tree) {
 	// The shim reads runsc_config only from ConfigPath.
 	runtimes.SetPath([]string{"runsc", "options", "TypeUrl"}, "io.containerd.runsc.v1.options")
 	runtimes.SetPath([]string{"runsc", "options", "ConfigPath"}, gVisorShimConfigPath)
+}
+
+func appendKataRuntimeConfig(runtimes *tomlwriter.Tree, kata *kops.KataConfig) {
+	hypervisor := ""
+	if kata != nil {
+		hypervisor = kata.Hypervisor
+	}
+	if hypervisor == "" {
+		hypervisor = kops.KataDefaultHypervisor
+	}
+	runtimes.SetPath([]string{"kata", "privileged_without_host_devices"}, true)
+	runtimes.SetPath([]string{"kata", "runtime_path"}, "/opt/kata/runtime-rs/bin/containerd-shim-kata-v2")
+	runtimes.SetPath([]string{"kata", "runtime_type"}, "io.containerd.kata.v2")
+	runtimes.SetPath([]string{"kata", "options", "ConfigPath"}, fmt.Sprintf("/opt/kata/share/defaults/kata-containers/runtime-rs/configuration-%s-runtime-rs.toml", hypervisor))
 }
 
 // The runsc apt package owns /etc/containerd/runsc.toml as a conffile.

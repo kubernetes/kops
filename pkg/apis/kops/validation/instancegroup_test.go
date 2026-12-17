@@ -1409,6 +1409,44 @@ func TestValidateInstanceGroupGVisorWorkerOnly(t *testing.T) {
 	}
 }
 
+func TestValidateInstanceGroupKataWorkerOnly(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		role     kops.InstanceGroupRole
+		enabled  *bool
+		expected []string
+	}{
+		{
+			name:    "enabled on worker",
+			role:    kops.InstanceGroupRoleNode,
+			enabled: new(true),
+		},
+		{
+			name:     "enabled on control plane",
+			role:     kops.InstanceGroupRoleControlPlane,
+			enabled:  new(true),
+			expected: []string{"Forbidden::spec.containerd.kata"},
+		},
+		{
+			name:    "disabled on control plane",
+			role:    kops.InstanceGroupRoleControlPlane,
+			enabled: new(false),
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ig := createMinimalInstanceGroup()
+			ig.Spec.Role = test.role
+			ig.Spec.Subnets = []string{"eu-central-1a"}
+			ig.Spec.Containerd = &kops.ContainerdConfig{
+				Kata: &kops.KataConfig{Enabled: test.enabled},
+			}
+
+			errs := ValidateInstanceGroup(ig, nil, true)
+			testErrors(t, test.name, errs, test.expected)
+		})
+	}
+}
+
 func TestValidInstanceGroup(t *testing.T) {
 	grid := []struct {
 		IG             *kops.InstanceGroup
