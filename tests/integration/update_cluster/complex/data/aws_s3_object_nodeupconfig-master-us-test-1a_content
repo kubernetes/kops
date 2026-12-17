@@ -259,6 +259,15 @@ ControlPlaneConfig:
     logLevel: 2
     memoryLimit: 1000Mi
     memoryRequest: 800Mi
+  RequestHeader:
+    allowedNames:
+    - aggregator
+    extraHeaderPrefixes:
+    - X-Remote-Extra-
+    groupHeaders:
+    - X-Remote-Group
+    usernameHeaders:
+    - X-Remote-User
 DNSZone: Z1AFAKE1ZON3YO
 EtcdClusterNames:
 - main

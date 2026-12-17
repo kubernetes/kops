@@ -292,7 +292,8 @@ func TestMinimalGCESplitControlPlane(t *testing.T) {
 // TestMinimalGCEMultiRole runs tests on a GCE cluster whose control plane is split across
 // instance groups, including two that carry more than one role: a kube-scheduler and a
 // kube-controller-manager each sitting beside the API server they talk to. The externally
-// reachable API server, the internal one and etcd are separate groups.
+// reachable API server, the internal one and etcd are separate groups, and one more group runs
+// a kube-scheduler and a kube-controller-manager without an API server beside them.
 func TestMinimalGCEMultiRole(t *testing.T) {
 	featureflag.ParseFlags("+APIServerNodes,+ExperimentalRoles")
 	defer featureflag.ParseFlags("-APIServerNodes,-ExperimentalRoles")

@@ -25,6 +25,11 @@ contents: |
       - --flex-volume-plugin-dir=/usr/libexec/kubernetes/kubelet-plugins/volume/exec/
       - --kubeconfig=/var/lib/kube-controller-manager/kubeconfig
       - --leader-elect=true
+      - --requestheader-allowed-names=aggregator
+      - --requestheader-client-ca-file=/srv/kubernetes/kube-controller-manager/apiserver-aggregator-ca.crt
+      - --requestheader-extra-headers-prefix=X-Remote-Extra-
+      - --requestheader-group-headers=X-Remote-Group
+      - --requestheader-username-headers=X-Remote-User
       - --root-ca-file=/srv/kubernetes/ca.crt
       - --service-account-private-key-file=/srv/kubernetes/kube-controller-manager/service-account.key
       - --tls-cert-file=/srv/kubernetes/kube-controller-manager/server.crt
@@ -142,6 +147,11 @@ type: file
 mode: "0755"
 path: /srv/kubernetes/kube-controller-manager
 type: directory
+---
+contents: ""
+mode: "0644"
+path: /srv/kubernetes/kube-controller-manager/apiserver-aggregator-ca.crt
+type: file
 ---
 contents: |
   -----BEGIN CERTIFICATE-----

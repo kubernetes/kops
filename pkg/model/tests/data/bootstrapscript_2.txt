@@ -128,7 +128,7 @@ cat > conf/kube_env.yaml << '__EOF_KUBE_ENV'
 CloudProvider: aws
 InstanceGroupName: testIG
 InstanceGroupRole: ControlPlane
-NodeupConfigHash: /xicRZCxNOwNU9MLpHkw2F+ehPH1Sb6ZTdADbaK5SK8=
+NodeupConfigHash: RhNOSfKqysCgPnzMRZ1KdxKF4Aq+JT0sIr3cqZRTD34=
 
 __EOF_KUBE_ENV
 

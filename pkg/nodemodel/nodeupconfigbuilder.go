@@ -334,6 +334,11 @@ func (n *nodeUpConfigBuilder) BuildConfig(ig *kops.InstanceGroup, wellKnownAddre
 			}
 			config.APIServerConfig.ServiceAccountPublicKeys = serviceAccountPublicKeys
 		} else {
+			if role.HasKubeControllerManager() || role.HasScheduler() {
+				if err := loadCertificates(keysets, "apiserver-aggregator-ca", config, false); err != nil {
+					return nil, nil, err
+				}
+			}
 			if role.HasKubeControllerManager() {
 				if keysets["service-account"] != nil {
 					config.KeypairIDs["service-account"] = keysets["service-account"].Primary.Id

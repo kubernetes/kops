@@ -692,3 +692,26 @@ func (c *NodeupModelContext) DiscoveryServiceOptions() *nodeup.DiscoveryServiceO
 func (c *NodeupModelContext) PublishesDNSRecords() bool {
 	return !c.UsesNoneDNS()
 }
+
+// BuildRequestHeaderFlags writes the CA of the kube-apiserver's proxy client certificate into dir
+// and returns the flags that configure request header authentication from it. Without these flags
+// kube-controller-manager and kube-scheduler read the settings from the API when they start, and
+// exit if it does not answer.
+func (c *NodeupModelContext) BuildRequestHeaderFlags(ctx *fi.NodeupModelBuilderContext, dir string) []string {
+	caFile := filepath.Join(dir, "apiserver-aggregator-ca.crt")
+	ctx.AddTask(&nodetasks.File{
+		Path:     caFile,
+		Contents: fi.NewStringResource(c.NodeupConfig.CAs["apiserver-aggregator-ca"]),
+		Type:     nodetasks.FileType_File,
+		Mode:     new("0644"),
+	})
+
+	requestHeader := c.NodeupConfig.ControlPlaneConfig.RequestHeader
+	return []string{
+		"--requestheader-client-ca-file=" + caFile,
+		"--requestheader-allowed-names=" + strings.Join(requestHeader.AllowedNames, ","),
+		"--requestheader-username-headers=" + strings.Join(requestHeader.UsernameHeaders, ","),
+		"--requestheader-group-headers=" + strings.Join(requestHeader.GroupHeaders, ","),
+		"--requestheader-extra-headers-prefix=" + strings.Join(requestHeader.ExtraHeaderPrefixes, ","),
+	}
+}

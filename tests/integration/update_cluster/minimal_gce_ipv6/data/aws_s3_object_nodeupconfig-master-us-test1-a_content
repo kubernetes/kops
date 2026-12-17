@@ -244,6 +244,15 @@ ControlPlaneConfig:
     leaderElection:
       leaderElect: true
     logLevel: 2
+  RequestHeader:
+    allowedNames:
+    - aggregator
+    extraHeaderPrefixes:
+    - X-Remote-Extra-
+    groupHeaders:
+    - X-Remote-Group
+    usernameHeaders:
+    - X-Remote-User
 DNSZone: "1"
 EtcdClusterNames:
 - main
