@@ -37,6 +37,12 @@ type InstanceGroup interface {
 	// KubeletSpec returns the KubeletConfigSpec for the instance group.
 	KubeletSpec() *kops.KubeletConfigSpec
 
+	// HasKata returns true if the instance group has Kata Containers enabled.
+	HasKata() bool
+
+	// KataSpec returns the KataConfig for the instance group, if configured.
+	KataSpec() *kops.KataConfig
+
 	// RawClusterSpec returns the cluster spec for the instance group.
 	// If possible, prefer abstracted methods over accessing this data directly.
 	RawClusterSpec() *kops.ClusterSpec
@@ -79,6 +85,17 @@ func (m *instanceGroupModel) InstallCNIAssets() bool {
 
 func (m *instanceGroupModel) KubeletSpec() *kops.KubeletConfigSpec {
 	return m.ig.Spec.Kubelet
+}
+
+func (m *instanceGroupModel) HasKata() bool {
+	return m.ig.HasKata()
+}
+
+func (m *instanceGroupModel) KataSpec() *kops.KataConfig {
+	if m.ig.Spec.Containerd == nil {
+		return nil
+	}
+	return m.ig.Spec.Containerd.Kata
 }
 
 func (m *instanceGroupModel) RawClusterSpec() *kops.ClusterSpec {
