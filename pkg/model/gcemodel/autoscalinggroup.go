@@ -17,6 +17,7 @@ limitations under the License.
 package gcemodel
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -119,6 +120,14 @@ func (b *AutoscalingGroupModelBuilder) buildInstanceTemplate(c *fi.CloudupModelB
 				gcemetadata.MetadataKeyClusterName:           fi.NewStringResource(b.ClusterName()),
 				nodeidentitygce.MetadataKeyInstanceGroupName: fi.NewStringResource(ig.Name),
 			},
+		}
+
+		if len(ig.Spec.NodeLabels) > 0 {
+			encoded, err := json.Marshal(ig.Spec.NodeLabels)
+			if err != nil {
+				return nil, fmt.Errorf("marshaling nodeLabels for instance group %q: %w", ig.Name, err)
+			}
+			t.Metadata[nodeidentitygce.MetadataKeyNodeLabels] = fi.NewStringResource(string(encoded))
 		}
 
 		if volumeIops > 0 {
