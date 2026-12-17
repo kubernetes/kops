@@ -171,6 +171,11 @@ func parseK8sNodes(artifactsDir string, getOrCreate func(string) *nodeBuilder) e
 		if !n.CreationTimestamp.IsZero() {
 			b.addEvent(EventNodeRegistered, n.CreationTimestamp.Time, "cluster-info/nodes.yaml")
 		}
+		for _, address := range n.Status.Addresses {
+			if address.Type == corev1.NodeExternalIP || address.Type == corev1.NodeInternalIP {
+				b.addresses = append(b.addresses, address.Address)
+			}
+		}
 		for _, cond := range n.Status.Conditions {
 			if cond.Type == corev1.NodeReady && cond.Status == corev1.ConditionTrue && !cond.LastTransitionTime.IsZero() {
 				b.ready = true

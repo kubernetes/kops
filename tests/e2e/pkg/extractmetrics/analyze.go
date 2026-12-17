@@ -38,6 +38,7 @@ type nodeBuilder struct {
 	instanceGroup string
 	role          string
 	machineType   string
+	addresses     []string
 	ready         bool
 	events        []Event
 }
@@ -95,6 +96,19 @@ func (b *nodeBuilder) firstEvent(name EventName) (Event, bool) {
 	return earliest, found
 }
 
+// logDir returns the directory holding the node's dumped logs. The dumper names it after the
+// node when the cloud resource dump lists an instance under that name, and after one of the
+// instance's IP addresses otherwise.
+func (b *nodeBuilder) logDir(artifactsDir string) (string, bool) {
+	for _, name := range append([]string{b.name}, b.addresses...) {
+		dir := filepath.Join(artifactsDir, name)
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			return dir, true
+		}
+	}
+	return "", false
+}
+
 // refTime returns a known UTC reference timestamp for the node to infer calendar years in yearless log formats.
 func (b *nodeBuilder) refTime() time.Time {
 	for _, key := range []EventName{EventInstanceCreated, EventNodeRegistered, EventNodeReady, EventInstanceStarted} {
@@ -132,12 +146,12 @@ func Analyze(artifactsDir string) (*Report, error) {
 	}
 
 	// Parse per-node host logs now that reference timestamps (for year inference) are loaded.
-	for name, b := range builders {
-		nodeDir := filepath.Join(artifactsDir, name)
-		info, err := os.Stat(nodeDir)
-		if err != nil || !info.IsDir() {
+	for _, b := range builders {
+		nodeDir, ok := b.logDir(artifactsDir)
+		if !ok {
 			continue
 		}
+		name := filepath.Base(nodeDir)
 		ref := b.refTime()
 		if err := parseJournalLog(filepath.Join(nodeDir, "journal.log"), ref, b); err != nil {
 			return nil, fmt.Errorf("parsing %s/journal.log: %w", name, err)

@@ -21,6 +21,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -358,4 +359,58 @@ func TestDuplicateEventsRetainedAndFirstUsedForMetrics(t *testing.T) {
 	// Metrics must use the first occurrence of each milestone.
 	assertApprox(t, "kern->script", n.Durations[MetricKernelToStartupScript], 10.0, 0.05)
 	assertApprox(t, "script->nodeup", n.Durations[MetricStartupScriptToNodeup], 5.0, 0.05)
+}
+
+func TestLogsFoundByNodeAddress(t *testing.T) {
+	dir := t.TempDir()
+
+	// The cloud resource dump lists the instance under its ID and the node is named after its
+	// private DNS name, so the logs are dumped under the instance's IP.
+	writeTestFile(t, dir, "cloud-instance-groups.yaml", `
+- instanceGroup: nodes-us-west-2a
+  instances:
+  - creationTimestamp: "2026-12-11T22:00:00Z"
+    id: i-0066ad626eb66efd3
+    node: ip-10-0-1-5.us-west-2.compute.internal
+    roles:
+    - node
+`)
+	writeTestFile(t, dir, "cluster-info/nodes.yaml", `
+apiVersion: v1
+kind: NodeList
+items:
+- metadata:
+    name: ip-10-0-1-5.us-west-2.compute.internal
+    creationTimestamp: "2026-12-11T22:01:00Z"
+  status:
+    addresses:
+    - type: Hostname
+      address: ip-10-0-1-5.us-west-2.compute.internal
+    - type: InternalIP
+      address: 10.0.1.5
+    - type: ExternalIP
+      address: 203.0.113.7
+    conditions:
+    - type: Ready
+      status: "True"
+      lastTransitionTime: "2026-12-11T22:01:30Z"
+`)
+	writeTestFile(t, dir, "203.0.113.7/journal.log", strings.Join([]string{
+		"Dec 11 22:00:10.000000 ip-10-0-1-5.us-west-2.compute.internal kernel: Linux version 7.0.0",
+		"Dec 11 22:00:50.000000 ip-10-0-1-5.us-west-2.compute.internal systemd[1]: Started kubelet.service - Kubernetes Kubelet Server.",
+	}, "\n")+"\n")
+
+	report, err := Analyze(dir)
+	if err != nil {
+		t.Fatalf("Analyze failed: %v", err)
+	}
+	index := slices.IndexFunc(report.Nodes, func(n NodeMetrics) bool {
+		return n.Name == "ip-10-0-1-5.us-west-2.compute.internal"
+	})
+	if index < 0 {
+		t.Fatalf("node not reported: %+v", report.Nodes)
+	}
+	n := report.Nodes[index]
+	assertApprox(t, "vm->kern", n.Durations[MetricInstanceToKernelBoot], 10.0, 0.05)
+	assertApprox(t, "kubelet->reg", n.Durations[MetricKubeletToRegistered], 10.0, 0.05)
 }
