@@ -171,6 +171,11 @@ func (e *Instance) Find(c *fi.CloudupContext) (*Instance, error) {
 		if !ok || val != fi.ValueOf(e.ServerGroup.ClusterName) {
 			continue
 		}
+		// A detached surge source no longer matches its slot, so the apply
+		// provisions a replacement while it is still running.
+		if server.Metadata[openstack.TagDetached] == "true" {
+			continue
+		}
 		metadataName := ""
 		val, ok = server.Metadata[openstack.TagKopsName]
 		if ok {
