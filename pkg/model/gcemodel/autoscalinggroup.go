@@ -130,6 +130,14 @@ func (b *AutoscalingGroupModelBuilder) buildInstanceTemplate(c *fi.CloudupModelB
 		if fi.ValueOf(ig.Spec.NestedVirtualization) {
 			t.EnableNestedVirtualization = new(true)
 		}
+		if ig.Spec.GCE != nil {
+			if fi.ValueOf(ig.Spec.GCE.NicType) != "" {
+				t.NicType = ig.Spec.GCE.NicType
+			}
+			if fi.ValueOf(ig.Spec.GCE.TotalEgressBandwidthTier) != "" {
+				t.TotalEgressBandwidthTier = ig.Spec.GCE.TotalEgressBandwidthTier
+			}
+		}
 
 		if startupScript != nil {
 			if gce.UseStartupScript(b.Cluster.Spec.CloudProvider.GCE, ig) {

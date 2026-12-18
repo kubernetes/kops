@@ -287,3 +287,90 @@ func TestInstanceTemplateNestedVirtualization(t *testing.T) {
 		}
 	})
 }
+
+func TestInstanceTemplateNetworkOptions(t *testing.T) {
+	newTemplate := func(nicType, tier *string) *InstanceTemplate {
+		return &InstanceTemplate{
+			Name:                     new("nodes"),
+			NamePrefix:               new("nodes"),
+			Lifecycle:                fi.LifecycleSync,
+			Network:                  &Network{Name: new("default")},
+			MachineType:              new("c4-standard-48"),
+			BootDiskImage:            new("ubuntu-os-cloud/ubuntu-2404-noble-amd64-v20240423"),
+			BootDiskSizeGB:           new(int64(64)),
+			BootDiskType:             new("hyperdisk-balanced"),
+			CanIPForward:             new(true),
+			HasExternalIP:            new(false),
+			NicType:                  nicType,
+			TotalEgressBandwidthTier: tier,
+			Tags:                     []string{"k8s-node"},
+			Scopes:                   []string{"compute-rw"},
+			ServiceAccounts:          []*ServiceAccount{{Email: new("default"), Shared: new(true)}},
+		}
+	}
+
+	t.Run("render_gce_and_find", func(t *testing.T) {
+		cloud := gcemock.InstallMockGCECloud("us-central1", "test-project-net")
+		target := gce.NewGCEAPITarget(cloud)
+		tmpl := newTemplate(new("IDPF"), new("TIER_1"))
+		if err := tmpl.RenderGCE(target, nil, tmpl, tmpl); err != nil {
+			t.Fatalf("RenderGCE error: %v", err)
+		}
+
+		ctx := &fi.CloudupContext{T: fi.CloudupSubContext{Cloud: cloud}}
+		found, err := newTemplate(new("IDPF"), new("TIER_1")).Find(ctx)
+		if err != nil {
+			t.Fatalf("Find error: %v", err)
+		}
+		if found == nil || fi.ValueOf(found.NicType) != "IDPF" || fi.ValueOf(found.TotalEgressBandwidthTier) != "TIER_1" {
+			t.Fatalf("unexpected Find result: %+v", found)
+		}
+
+		notFound, err := newTemplate(new("GVNIC"), new("TIER_1")).Find(ctx)
+		if err != nil {
+			t.Fatalf("Find error: %v", err)
+		}
+		if notFound != nil {
+			t.Errorf("expected Find with different NicType not to match")
+		}
+	})
+
+	t.Run("terraform_rendering", func(t *testing.T) {
+		cloud := gcemock.InstallMockGCECloud("us-central1", "test-project-net-tf")
+		renderHCL := func(nicType, tier *string) string {
+			t.Helper()
+			outDir := t.TempDir()
+			target := terraform.NewTerraformTarget(cloud, "test-project-net-tf", outDir, nil)
+			tmpl := newTemplate(nicType, tier)
+			if err := tmpl.RenderTerraform(target, nil, tmpl, tmpl); err != nil {
+				t.Fatalf("RenderTerraform error: %v", err)
+			}
+			if err := target.Finish(map[string]fi.CloudupTask{}); err != nil {
+				t.Fatalf("Finish error: %v", err)
+			}
+			data, err := os.ReadFile(filepath.Join(outDir, "kubernetes.tf"))
+			if err != nil {
+				t.Fatalf("ReadFile error: %v", err)
+			}
+			return string(data)
+		}
+
+		setHCL := renderHCL(new("GVNIC"), new("TIER_1"))
+		for _, want := range []string{
+			`nic_type = "GVNIC"`,
+			"network_performance_config {",
+			`total_egress_bandwidth_tier = "TIER_1"`,
+		} {
+			if !strings.Contains(setHCL, want) {
+				t.Errorf("expected HCL to contain %q, got:\n%s", want, setHCL)
+			}
+		}
+
+		unsetHCL := renderHCL(nil, nil)
+		for _, unwanted := range []string{"nic_type", "network_performance_config"} {
+			if strings.Contains(unsetHCL, unwanted) {
+				t.Errorf("expected unset HCL to omit %q, got:\n%s", unwanted, unsetHCL)
+			}
+		}
+	})
+}
