@@ -48,10 +48,9 @@ type deployer struct {
 
 	KeepStagingStore bool `flag:"keep-staging-store" desc:"Do not delete the staging bucket created by --build in --down, e.g. when deleting a leaked cluster between --build and --up"`
 
-	KopsVersionMarker    string `flag:"kops-version-marker" desc:"The URL to the kops version marker. Conflicts with --build and --kops-binary-path"`
-	KopsBaseURL          string `flag:"-"`
-	KubernetesBaseURL    string `flag:"-"`
-	PublishVersionMarker string `flag:"publish-version-marker" desc:"The GCS path to which the --kops-version-marker is uploaded if the tests pass"`
+	KopsVersionMarker string `flag:"kops-version-marker" desc:"The URL to the kops version marker. Conflicts with --build and --kops-binary-path"`
+	KopsBaseURL       string `flag:"-"`
+	KubernetesBaseURL string `flag:"-"`
 
 	ClusterName            string   `flag:"cluster-name" desc:"The FQDN to use for the cluster name"`
 	CloudProvider          string   `flag:"cloud-provider" desc:"Which cloud provider to use"`
@@ -125,10 +124,7 @@ type deployer struct {
 var _ types.NewDeployer = New
 
 // assert that deployer implements types.Deployer
-var (
-	_ types.Deployer               = &deployer{}
-	_ types.DeployerWithPostTester = &deployer{}
-)
+var _ types.Deployer = &deployer{}
 
 func (d *deployer) Provider() string {
 	return Name

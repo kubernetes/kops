@@ -46,8 +46,6 @@ version=$(curl -fsSL "$marker")
 export KOPS_BASE_URL="${marker%/*}/${version}"
 ```
 
-The `--publish-version-marker` flag copies the source marker body unchanged. Do not copy a version-only marker to a path under `markers/`: downloads would resolve relative to that directory, and shell consumers of the URL-valued markers expect an absolute artifact URL.
-
 Version-only markers allow a CDN to serve markers and artifacts under the same URL prefix. Configure and verify that route before switching jobs to CDN marker URLs. Keep existing markers until their consumers have migrated. CDN configuration and cache purging are managed separately from the build.
 
 ## Testing a pull request
