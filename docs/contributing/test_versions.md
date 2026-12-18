@@ -11,15 +11,15 @@ After each successful merge to a release branch, the build is made available thr
 
 | branch | marker |
 |--------|--------|
-| https://storage.googleapis.com/k8s-staging-kops/kops/releases/markers/master/latest-ci-updown-green.txt | master branch |
+| https://storage.googleapis.com/k8s-staging-kops/kops/releases/markers/master/latest-ci.txt | master branch |
 | https://storage.googleapis.com/k8s-staging-kops/kops/releases/markers/release-1.21/latest-ci.txt | kOps 1.21 release branch |
 | https://storage.googleapis.com/k8s-staging-kops/kops/releases/markers/release-1.22/latest-ci.txt | kOps 1.22 release branch |
 
 You can create a cluster using these markers using the following scripts:
 
 ```sh
-marker="https://storage.googleapis.com/k8s-staging-kops/kops/releases/markers/master/latest-ci-updown-green.txt"
-export KOPS_BASE_URL="$(curl -s https://storage.googleapis.com/k8s-staging-kops/kops/releases/markers/master/latest-ci-updown-green.txt)"
+marker="https://storage.googleapis.com/k8s-staging-kops/kops/releases/markers/master/latest-ci.txt"
+export KOPS_BASE_URL="$(curl -s https://storage.googleapis.com/k8s-staging-kops/kops/releases/markers/master/latest-ci.txt)"
 wget -q "$KOPS_BASE_URL/$(go env GOOS)/$(go env GOARCH)/kops"
 chmod +x ./kops
 ./kops version
@@ -36,7 +36,7 @@ Cloud Build also publishes markers containing just the build version under `http
 | `master` | `latest.txt` |
 | `release-1.X` | `latest-1.X.txt` |
 
-Release branches publish these markers after the publishing change is applied to them. These markers identify the latest published build; they do not indicate that E2E tests passed. The existing URL-valued markers, including the updown-green markers, remain available.
+Release branches publish these markers after the publishing change is applied to them. These markers identify the latest published build; they do not indicate that E2E tests passed. The URL-valued `latest-ci.txt` markers remain available.
 
 `kubetest2 kops --kops-version-marker` accepts both formats. For a version-only marker, it downloads artifacts from `<marker-directory>/<version>/`. The version string and artifact directories are unchanged. For example:
 
@@ -46,7 +46,7 @@ version=$(curl -fsSL "$marker")
 export KOPS_BASE_URL="${marker%/*}/${version}"
 ```
 
-The `--publish-version-marker` flag copies the source marker body unchanged. Do not copy a version-only marker to an existing green-marker path such as `markers/master/latest-ci-updown-green.txt`: downloads would resolve relative to that directory, and existing shell consumers expect an absolute artifact URL. Before migrating jobs that publish green markers, update the publisher to write absolute artifact URLs to the existing destinations, or place new green markers beside the version directories and migrate their consumers together.
+The `--publish-version-marker` flag copies the source marker body unchanged. Do not copy a version-only marker to a path under `markers/`: downloads would resolve relative to that directory, and shell consumers of the URL-valued markers expect an absolute artifact URL.
 
 Version-only markers allow a CDN to serve markers and artifacts under the same URL prefix. Configure and verify that route before switching jobs to CDN marker URLs. Keep existing markers until their consumers have migrated. CDN configuration and cache purging are managed separately from the build.
 

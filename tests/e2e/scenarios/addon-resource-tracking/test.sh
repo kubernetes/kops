@@ -31,7 +31,7 @@ if ! haveds; then
 fi
 
 # Download latest kOps to upgrade the cluster
-KOPS_BASE_URL="$(curl -s https://storage.googleapis.com/k8s-staging-kops/kops/releases/markers/master/latest-ci-updown-green.txt)"
+KOPS_BASE_URL="$(curl -s https://storage.googleapis.com/k8s-staging-kops/kops/releases/markers/master/latest-ci.txt)"
 KOPS=$(mktemp -t kops.XXXXXXXXX)
 wget -qO "${KOPS}" "$KOPS_BASE_URL/$(go env GOOS)/$(go env GOARCH)/kops"
 chmod +x "${KOPS}"
