@@ -2038,6 +2038,51 @@ func Test_Validate_GVisor(t *testing.T) {
 	}
 }
 
+func Test_Validate_Kata(t *testing.T) {
+	grid := []struct {
+		name            string
+		inClusterConfig bool
+		kata            *kops.KataConfig
+		expectedErrors  []string
+	}{
+		{
+			name:            "enabled in cluster config",
+			inClusterConfig: true,
+			kata:            &kops.KataConfig{Enabled: new(true)},
+			expectedErrors:  []string{"Forbidden::containerd.kata"},
+		},
+		{
+			name: "enabled in instance group config",
+			kata: &kops.KataConfig{Enabled: new(true)},
+		},
+		{
+			name: "clh hypervisor with explicit version",
+			kata: &kops.KataConfig{Enabled: new(true), Version: new("4.4.0"), Hypervisor: "clh"},
+		},
+		{
+			name: "qemu hypervisor",
+			kata: &kops.KataConfig{Enabled: new(true), Hypervisor: "qemu"},
+		},
+		{
+			name:           "invalid hypervisor",
+			kata:           &kops.KataConfig{Enabled: new(true), Hypervisor: "bogus"},
+			expectedErrors: []string{"Unsupported value::containerd.kata.hypervisor"},
+		},
+		{
+			name:           "invalid version",
+			kata:           &kops.KataConfig{Enabled: new(true), Version: new("not-a-version")},
+			expectedErrors: []string{"Invalid value::containerd.kata.version"},
+		},
+	}
+	for _, g := range grid {
+		t.Run(g.name, func(t *testing.T) {
+			containerd := &kops.ContainerdConfig{Kata: g.kata}
+			errs := validateContainerdConfig(&kops.Cluster{}, containerd, field.NewPath("containerd"), g.inClusterConfig)
+			testErrors(t, g.name, errs, g.expectedErrors)
+		})
+	}
+}
+
 func Test_Validate_ContainerdVersion(t *testing.T) {
 	grid := []struct {
 		version        string

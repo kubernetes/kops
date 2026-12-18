@@ -305,6 +305,24 @@ func TestAppendGVisorRuntimeConfig(t *testing.T) {
 	}
 }
 
+func TestAppendKataRuntimeConfig(t *testing.T) {
+	runtimes := tomlwriter.NewTree()
+	appendKataRuntimeConfig(runtimes, &kops.KataConfig{Enabled: new(true)})
+
+	expected := `
+[kata]
+  privileged_without_host_devices = true
+  runtime_path = "/opt/kata/runtime-rs/bin/containerd-shim-kata-v2"
+  runtime_type = "io.containerd.kata.v2"
+
+  [kata.options]
+    ConfigPath = "/opt/kata/share/defaults/kata-containers/runtime-rs/configuration-clh-runtime-rs.toml"
+`
+	if actual := runtimes.String(); actual != expected {
+		t.Error(diff.FormatDiff(expected, actual))
+	}
+}
+
 func TestAppendGPURuntimeContainerdConfig(t *testing.T) {
 	expectedNewConfig := `version = 2
 
