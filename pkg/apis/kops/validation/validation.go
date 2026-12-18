@@ -1145,6 +1145,9 @@ func validateKubelet(k *kops.KubeletConfigSpec, c *kops.Cluster, kubeletPath *fi
 		}
 
 		allErrs = append(allErrs, validateTaints(k.Taints, kubeletPath.Child("taints"))...)
+		if k.NodeLabels != nil {
+			allErrs = append(allErrs, validateNodeLabels(k.NodeLabels, kubeletPath.Child("nodeLabels"))...)
+		}
 	}
 	return allErrs
 }
