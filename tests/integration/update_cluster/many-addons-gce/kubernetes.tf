@@ -304,6 +304,9 @@ resource "google_compute_firewall" "master-to-node-minimal-example-com" {
 
 resource "google_compute_firewall" "node-to-master-minimal-example-com" {
   allow {
+    protocol = "icmp"
+  }
+  allow {
     ports    = ["10249"]
     protocol = "tcp"
   }
