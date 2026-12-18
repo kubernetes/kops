@@ -245,6 +245,17 @@ func (n *nodeUpConfigBuilder) BuildConfig(ig *kops.InstanceGroup, wellKnownAddre
 
 	config, bootConfig := nodeup.NewConfig(cluster, ig)
 
+	// A kube-apiserver that serves only the local kube-scheduler does not need a watch cache for
+	// the other resource types. The flag has no effect when the watch cache is off.
+	if config.APIServerConfig != nil && config.APIServerConfig.KubeAPIServer != nil &&
+		watchCacheEnabled(config.APIServerConfig.KubeAPIServer) &&
+		servesOnlyLocalScheduler(cluster, n.instanceGroups, ig) {
+		// Copy the configuration. The cluster spec and the other instance groups share it.
+		kubeAPIServer := *config.APIServerConfig.KubeAPIServer
+		kubeAPIServer.WatchCacheSizes = schedulerOnlyWatchCacheSizes(kubeAPIServer.WatchCacheSizes)
+		config.APIServerConfig.KubeAPIServer = &kubeAPIServer
+	}
+
 	igModel, err := kopsmodel.ForInstanceGroup(cluster, ig)
 	if err != nil {
 		return nil, nil, fmt.Errorf("building instance group model: %w", err)

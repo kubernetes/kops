@@ -49,6 +49,56 @@ APIServerConfig:
     serviceAccountJWKSURI: https://api.internal.minimal-gce-multirole.example.com/openid/v1/jwks
     serviceClusterIPRange: 100.64.0.0/13
     storageBackend: etcd3
+    watchCacheSizes:
+    - endpoints#0
+    - events#0
+    - limitranges#0
+    - podtemplates#0
+    - resourcequotas#0
+    - secrets#0
+    - serviceaccounts#0
+    - mutatingadmissionpolicies.admissionregistration.k8s.io#0
+    - mutatingadmissionpolicybindings.admissionregistration.k8s.io#0
+    - mutatingwebhookconfigurations.admissionregistration.k8s.io#0
+    - validatingadmissionpolicies.admissionregistration.k8s.io#0
+    - validatingadmissionpolicybindings.admissionregistration.k8s.io#0
+    - validatingwebhookconfigurations.admissionregistration.k8s.io#0
+    - customresourcedefinitions.apiextensions.k8s.io#0
+    - apiservices.apiregistration.k8s.io#0
+    - controllerrevisions.apps#0
+    - daemonsets.apps#0
+    - deployments.apps#0
+    - horizontalpodautoscalers.autoscaling#0
+    - cronjobs.batch#0
+    - jobs.batch#0
+    - certificatesigningrequests.certificates.k8s.io#0
+    - clustertrustbundles.certificates.k8s.io#0
+    - podcertificaterequests.certificates.k8s.io#0
+    - leasecandidates.coordination.k8s.io#0
+    - leases.coordination.k8s.io#0
+    - endpointslices.discovery.k8s.io#0
+    - events.events.k8s.io#0
+    - flowschemas.flowcontrol.apiserver.k8s.io#0
+    - prioritylevelconfigurations.flowcontrol.apiserver.k8s.io#0
+    - storageversions.internal.apiserver.k8s.io#0
+    - evictionrequests.lifecycle.k8s.io#0
+    - evictions.lifecycle.k8s.io#0
+    - ingressclasses.networking.k8s.io#0
+    - ingresses.networking.k8s.io#0
+    - ipaddresses.networking.k8s.io#0
+    - networkpolicies.networking.k8s.io#0
+    - servicecidrs.networking.k8s.io#0
+    - runtimeclasses.node.k8s.io#0
+    - clusterrolebindings.rbac.authorization.k8s.io#0
+    - clusterroles.rbac.authorization.k8s.io#0
+    - rolebindings.rbac.authorization.k8s.io#0
+    - roles.rbac.authorization.k8s.io#0
+    - resourceclaimtemplates.resource.k8s.io#0
+    - resourcepoolstatusrequests.resource.k8s.io#0
+    - priorityclasses.scheduling.k8s.io#0
+    - workloads.scheduling.k8s.io#0
+    - volumeattributesclasses.storage.k8s.io#0
+    - storageversionmigrations.storagemigration.k8s.io#0
   ServiceAccountPublicKeys: |
     -----BEGIN RSA PUBLIC KEY-----
     MFwwDQYJKoZIhvcNAQEBBQADSwAwSAJBANiW3hfHTcKnxCig+uWhpVbOfH1pANKm
