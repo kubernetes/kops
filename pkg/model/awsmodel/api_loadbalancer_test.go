@@ -18,6 +18,7 @@ package awsmodel
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -114,5 +115,44 @@ func TestAPILoadBalancerSSLPolicy(t *testing.T) {
 				t.Errorf("expected listener security policies %v, but got %v", expected, policies)
 			}
 		})
+	}
+}
+
+// TestAPILoadBalancerRemovesExtraRulesOfSecondaryListener verifies that the rules on port 8443 of
+// the load balancer security group are in scope for removal with and without a custom certificate,
+// so that they are removed together with the secondary listener.
+func TestAPILoadBalancerRemovesExtraRulesOfSecondaryListener(t *testing.T) {
+	for _, sslCertificate := range []string{"arn:aws-test:acm:us-test-1:000000000000:certificate/123456789012-1234-1234-1234-12345678", ""} {
+		cluster := testutils.BuildMinimalClusterAWS("minimal.example.com")
+		cluster.Spec.API.LoadBalancer = &kops.LoadBalancerAccessSpec{
+			Type:           kops.LoadBalancerTypePublic,
+			SSLCertificate: sslCertificate,
+		}
+		controlPlane := &kops.InstanceGroup{
+			ObjectMeta: metav1.ObjectMeta{Name: "control-plane"},
+			Spec:       kops.InstanceGroupSpec{Role: kops.InstanceGroupRoleControlPlane, Subnets: []string{"subnet-us-test-1a"}},
+		}
+
+		b := &APILoadBalancerBuilder{
+			AWSModelContext: &AWSModelContext{
+				KopsModelContext: &model.KopsModelContext{
+					IAMModelContext:   iam.IAMModelContext{Cluster: cluster},
+					AllInstanceGroups: []*kops.InstanceGroup{controlPlane},
+					InstanceGroups:    []*kops.InstanceGroup{controlPlane},
+				},
+			},
+		}
+		c := &fi.CloudupModelBuilderContext{Tasks: make(map[string]fi.CloudupTask)}
+		if err := b.Build(c); err != nil {
+			t.Fatalf("error building the model: %v", err)
+		}
+
+		sg, ok := c.Tasks["SecurityGroup/"+b.ELBSecurityGroupName("api")].(*awstasks.SecurityGroup)
+		if !ok {
+			t.Fatalf("security group of the load balancer not found in tasks")
+		}
+		if !slices.Contains(sg.RemoveExtraRules, "port=8443") {
+			t.Errorf("sslCertificate %q: RemoveExtraRules %v does not have port=8443", sslCertificate, sg.RemoveExtraRules)
+		}
 	}
 }

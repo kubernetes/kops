@@ -30,6 +30,7 @@ import (
 	elbv2types "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 	route53types "github.com/aws/aws-sdk-go-v2/service/route53/types"
 	"k8s.io/klog/v2"
+	"k8s.io/kops/pkg/collections"
 	"k8s.io/kops/pkg/truncate"
 	"k8s.io/kops/pkg/wellknownservices"
 	"k8s.io/kops/upup/pkg/fi"
@@ -705,9 +706,40 @@ func (e *NetworkLoadBalancer) TerraformLink(params ...string) *terraformWriter.L
 	return terraformWriter.LiteralProperty("aws_lb", e.TerraformName(), prop)
 }
 
-// FindDeletions schedules deletion of load balancer revisions that are no longer in use.
-func (e *NetworkLoadBalancer) FindDeletions(context *fi.CloudupContext) ([]fi.CloudupDeletion, error) {
-	return e.deletions, nil
+// FindDeletions schedules deletion of load balancer revisions that are no longer in use, and of
+// listeners on the load balancer in use that have no NetworkLoadBalancerListener task.
+func (e *NetworkLoadBalancer) FindDeletions(c *fi.CloudupContext) ([]fi.CloudupDeletion, error) {
+	var deletions []fi.CloudupDeletion
+	deletions = append(deletions, e.deletions...)
+	if e.loadBalancerArn == "" {
+		return deletions, nil
+	}
+
+	modelled := collections.NewSet[int32]()
+	for _, t := range c.AllTasks() {
+		l, ok := t.(*NetworkLoadBalancerListener)
+		if !ok || l.NetworkLoadBalancer == nil || fi.ValueOf(l.NetworkLoadBalancer.Name) != fi.ValueOf(e.Name) {
+			continue
+		}
+		modelled.Insert(int32(l.Port))
+	}
+
+	paginator := elbv2.NewDescribeListenersPaginator(awsup.GetCloud(c).ELBV2(), &elbv2.DescribeListenersInput{
+		LoadBalancerArn: &e.loadBalancerArn,
+	})
+	for paginator.HasMorePages() {
+		page, err := paginator.NextPage(c.Context())
+		if err != nil {
+			return nil, fmt.Errorf("listing listeners of load balancer %q: %w", e.loadBalancerArn, err)
+		}
+		for _, listener := range page.Listeners {
+			if !modelled.Has(aws.ToInt32(listener.Port)) {
+				deletions = append(deletions, &deleteNLBListener{obj: listener})
+			}
+		}
+	}
+
+	return deletions, nil
 }
 
 // deleteNLB tracks a NLB that we're going to delete

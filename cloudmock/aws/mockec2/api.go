@@ -40,9 +40,10 @@ type MockEC2 struct {
 
 	Images []*ec2types.Image
 
-	securityGroupNumber int
-	SecurityGroups      map[string]*ec2types.SecurityGroup
-	SecurityGroupRules  map[string]*ec2types.SecurityGroupRule
+	securityGroupNumber     int
+	SecurityGroups          map[string]*ec2types.SecurityGroup
+	securityGroupRuleNumber int
+	SecurityGroupRules      map[string]*ec2types.SecurityGroupRule
 
 	subnets map[string]*subnetInfo
 
