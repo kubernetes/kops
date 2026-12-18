@@ -21,6 +21,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/gophercloud/gophercloud/v2/openstack/compute/v2/servers"
+	"github.com/gophercloud/gophercloud/v2/openstack/image/v2/images"
 	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/ports"
 	"k8s.io/kops/pkg/truncate"
 	"k8s.io/kops/upup/pkg/fi/cloudup/openstack"
@@ -134,5 +136,102 @@ func TestFilterPortsReturnsOnlyTaggedPortsWithLongClustername(t *testing.T) {
 
 	if !reflect.DeepEqual(expectedPorts, actualPorts) {
 		t.Fatalf("expected '%+v', but got '%+v", expectedPorts, actualPorts)
+	}
+}
+
+type bootVolumeTestCloud struct {
+	openstack.OpenstackCloud
+}
+
+func (c bootVolumeTestCloud) GetImage(name string) (*images.Image, error) {
+	return &images.Image{ID: "image-id", MinDiskGigabytes: 10}, nil
+}
+
+func TestIncludeBootVolumeOptions(t *testing.T) {
+	target := openstack.NewOpenstackAPITarget(bootVolumeTestCloud{})
+	tests := []struct {
+		name     string
+		metadata map[string]string
+		wantSize int
+		wantType string
+		wantErr  bool
+	}{
+		{
+			name:     "boot from image",
+			metadata: map[string]string{},
+		},
+		{
+			name: "image minimum disk",
+			metadata: map[string]string{
+				openstack.BOOT_FROM_VOLUME: "true",
+			},
+			wantSize: 10,
+		},
+		{
+			name: "explicit size without type",
+			metadata: map[string]string{
+				openstack.BOOT_FROM_VOLUME: "true",
+				openstack.BOOT_VOLUME_SIZE: "25",
+			},
+			wantSize: 25,
+		},
+		{
+			name: "explicit type",
+			metadata: map[string]string{
+				openstack.BOOT_FROM_VOLUME: "true",
+				openstack.BOOT_VOLUME_SIZE: "25",
+				openstack.BOOT_VOLUME_TYPE: "ssd",
+			},
+			wantSize: 25,
+			wantType: "ssd",
+		},
+		{
+			name: "empty type ignored",
+			metadata: map[string]string{
+				openstack.BOOT_FROM_VOLUME: "true",
+				openstack.BOOT_VOLUME_TYPE: "",
+			},
+			wantSize: 10,
+		},
+		{
+			name: "invalid size",
+			metadata: map[string]string{
+				openstack.BOOT_FROM_VOLUME: "true",
+				openstack.BOOT_VOLUME_SIZE: "not-a-number",
+			},
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			instance := &Instance{
+				Image:    new("image"),
+				Metadata: tc.metadata,
+			}
+			got, err := includeBootVolumeOptions(target, instance, servers.CreateOpts{Name: "node"})
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected an error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if tc.wantSize == 0 {
+				if len(got.BlockDevice) != 0 {
+					t.Fatalf("expected no block device, got %+v", got.BlockDevice)
+				}
+				return
+			}
+			if len(got.BlockDevice) != 1 {
+				t.Fatalf("expected one block device, got %+v", got.BlockDevice)
+			}
+			bd := got.BlockDevice[0]
+			if bd.VolumeSize != tc.wantSize || bd.VolumeType != tc.wantType {
+				t.Fatalf("expected size %d type %q, got size %d type %q", tc.wantSize, tc.wantType, bd.VolumeSize, bd.VolumeType)
+			}
+		})
 	}
 }
