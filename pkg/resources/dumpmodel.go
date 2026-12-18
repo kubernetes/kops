@@ -16,6 +16,14 @@ limitations under the License.
 
 package resources
 
+// SSH user sources distinguish configured accounts from image and provider
+// conventions. Only the diagnostic summary needs this provenance.
+const (
+	SSHUserInstanceMetadata = "instance-metadata"
+	SSHUserBootImage        = "boot-image"
+	SSHUserProviderDefault  = "provider-default"
+)
+
 // Instance is the type for an instance in a dump
 type Instance struct {
 	Name             string   `json:"name,omitempty"`
@@ -23,6 +31,7 @@ type Instance struct {
 	PrivateAddresses []string `json:"privateAddresses,omitempty"`
 	Roles            []string `json:"roles,omitempty"`
 	SSHUser          string   `json:"sshUser,omitempty"`
+	SSHUserSource    string   `json:"-"`
 }
 
 type LoadBalancer struct {
