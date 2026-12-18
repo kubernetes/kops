@@ -117,8 +117,9 @@ type OpenstackCloud interface {
 	// ListInstances will return a slice of openstack servers provided list opts
 	ListInstances(servers.ListOptsBuilder) ([]servers.Server, error)
 
-	// CreateInstance will create an openstack server provided create opts
-	CreateInstance(servers.CreateOptsBuilder, servers.SchedulerHintOptsBuilder, string) (*servers.Server, error)
+	// CreateInstance will create an openstack server provided create opts.
+	// A non-empty microversion is used for the server-create request only.
+	CreateInstance(servers.CreateOptsBuilder, servers.SchedulerHintOptsBuilder, string, string) (*servers.Server, error)
 
 	// DeleteInstanceWithID will delete instance
 	DeleteInstanceWithID(instanceID string) error

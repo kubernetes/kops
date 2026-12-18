@@ -258,11 +258,14 @@ metadata:
   annotations:
     openstack.kops.io/osVolumeBoot: true
     openstack.kops.io/osVolumeSize: 10
+    openstack.kops.io/osVolumeType: fast-1000
 ```
 
 Setting the size of the volume with `osVolumeSize` is optional and if not specified kOps will use the value of the image's minimum amount of disk space required to boot it. The value of it needs to be an integer and is the mount of GBs the root volume will use.
 
-Please note that when enabling "boot from volume" the servers will use the default volume type and the volumes will be deleted when the servers are terminated.
+Setting the volume type with `osVolumeType` is optional; without it the servers use the cloud's default volume type. Using `osVolumeType` requires OpenStack Compute API microversion 2.67 or later; kOps uses that microversion only for the server-create request.
+
+Please note that when enabling "boot from volume" the volumes will be deleted when the servers are terminated.
 
 ### Using a custom server group policy
 

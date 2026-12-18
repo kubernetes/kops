@@ -365,7 +365,8 @@ func (_ *Instance) RenderOpenstack(t *openstack.OpenstackAPITarget, a, e, change
 		if e.AvailabilityZone != nil {
 			opt.AvailabilityZone = fi.ValueOf(e.AvailabilityZone)
 		}
-		if opt, err = includeBootVolumeOptions(t, e, opt); err != nil {
+		microversion := ""
+		if opt, microversion, err = includeBootVolumeOptions(t, e, opt); err != nil {
 			return err
 		}
 
@@ -376,7 +377,7 @@ func (_ *Instance) RenderOpenstack(t *openstack.OpenstackAPITarget, a, e, change
 
 		schedulerHints := servers.SchedulerHintOpts{Group: *e.ServerGroup.ID}
 
-		v, err := t.Cloud.CreateInstance(keyext, schedulerHints, fi.ValueOf(e.Port.ID))
+		v, err := t.Cloud.CreateInstance(keyext, schedulerHints, fi.ValueOf(e.Port.ID), microversion)
 		if err != nil {
 			return fmt.Errorf("Error creating instance: %v", err)
 		}
@@ -422,14 +423,14 @@ func associateFloatingIP(t *openstack.OpenstackAPITarget, e *Instance) error {
 	return nil
 }
 
-func includeBootVolumeOptions(t *openstack.OpenstackAPITarget, e *Instance, opts servers.CreateOpts) (servers.CreateOpts, error) {
+func includeBootVolumeOptions(t *openstack.OpenstackAPITarget, e *Instance, opts servers.CreateOpts) (servers.CreateOpts, string, error) {
 	if !bootFromVolume(e.Metadata) {
-		return opts, nil
+		return opts, "", nil
 	}
 
 	i, err := t.Cloud.GetImage(fi.ValueOf(e.Image))
 	if err != nil {
-		return servers.CreateOpts{}, fmt.Errorf("Error getting image information: %v", err)
+		return servers.CreateOpts{}, "", fmt.Errorf("Error getting image information: %v", err)
 	}
 
 	blockDevice := servers.BlockDevice{
@@ -444,14 +445,20 @@ func includeBootVolumeOptions(t *openstack.OpenstackAPITarget, e *Instance, opts
 	if s, ok := e.Metadata[openstack.BOOT_VOLUME_SIZE]; ok {
 		i, err := strconv.ParseInt(s, 10, 64)
 		if err != nil {
-			return servers.CreateOpts{}, fmt.Errorf("Invalid value for %v: %v", openstack.BOOT_VOLUME_SIZE, err)
+			return servers.CreateOpts{}, "", fmt.Errorf("Invalid value for %v: %v", openstack.BOOT_VOLUME_SIZE, err)
 		}
 
 		blockDevice.VolumeSize = int(i)
 	}
 
+	microversion := ""
+	if v, ok := e.Metadata[openstack.BOOT_VOLUME_TYPE]; ok && v != "" {
+		blockDevice.VolumeType = v
+		microversion = openstack.ServerCreateVolumeTypeMicroversion
+	}
+
 	opts.BlockDevice = []servers.BlockDevice{blockDevice}
-	return opts, nil
+	return opts, microversion, nil
 }
 
 func bootFromVolume(m map[string]string) bool {

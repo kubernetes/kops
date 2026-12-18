@@ -43,9 +43,16 @@ const (
 	OS_ANNOTATION             = "openstack.kops.io/"
 	BOOT_FROM_VOLUME          = "osVolumeBoot"
 	BOOT_VOLUME_SIZE          = "osVolumeSize"
+	BOOT_VOLUME_TYPE          = "osVolumeType"
 	SERVER_GROUP_AFFINITY     = "serverGroupAffinity"
 	ALLOWED_ADDRESS_PAIR      = "allowedAddressPair"
 	SERVER_GROUP_NAME         = "serverGroupName"
+
+	// ServerCreateVolumeTypeMicroversion is the minimum Nova API microversion
+	// that accepts volume_type in a block device mapping, required for
+	// osVolumeType. It is scoped to the server-create call because 2.64
+	// changes the server-group request and response schema.
+	ServerCreateVolumeTypeMicroversion = "2.67"
 
 	defaultActiveTimeout = time.Second * 120
 	activeStatus         = "ACTIVE"
@@ -60,8 +67,8 @@ var floatingBackoff = wait.Backoff{
 	Steps:    20,
 }
 
-func (c *openstackCloud) CreateInstance(opt servers.CreateOptsBuilder, schedulerHints servers.SchedulerHintOptsBuilder, portID string) (*servers.Server, error) {
-	return createInstance(c, opt, schedulerHints, portID)
+func (c *openstackCloud) CreateInstance(opt servers.CreateOptsBuilder, schedulerHints servers.SchedulerHintOptsBuilder, portID string, microversion string) (*servers.Server, error) {
+	return createInstance(c, opt, schedulerHints, portID, microversion)
 }
 
 func IsPortInUse(err error) bool {
@@ -96,12 +103,22 @@ func waitForStatusActive(c OpenstackCloud, serverID string, timeout *time.Durati
 	})
 }
 
-func createInstance(c OpenstackCloud, opt servers.CreateOptsBuilder, schedulerHints servers.SchedulerHintOptsBuilder, portID string) (*servers.Server, error) {
+func createInstance(c OpenstackCloud, opt servers.CreateOptsBuilder, schedulerHints servers.SchedulerHintOptsBuilder, portID string, microversion string) (*servers.Server, error) {
+	// Never change the shared compute client's microversion: other Nova calls,
+	// notably server groups, are not compatible with 2.67. Clone the client for
+	// the create call when a higher microversion is requested.
+	computeClient := c.ComputeClient()
+	if microversion != "" && computeClient.Microversion != microversion {
+		scopedClient := *computeClient
+		scopedClient.Microversion = microversion
+		computeClient = &scopedClient
+	}
+
 	var server *servers.Server
 
 	done, err := vfs.RetryWithBackoff(writeBackoff, func() (bool, error) {
 
-		v, err := servers.Create(context.TODO(), c.ComputeClient(), opt, schedulerHints).Extract()
+		v, err := servers.Create(context.TODO(), computeClient, opt, schedulerHints).Extract()
 		if err != nil {
 			if IsPortInUse(err) && portID != "" {
 				port, err := c.GetPort(portID)

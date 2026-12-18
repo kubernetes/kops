@@ -162,7 +162,7 @@ func makeGroupOS(t *testing.T, groups map[string]*cloudinstances.CloudInstanceGr
 					Port: port.ID,
 				},
 			},
-		}, nil, "")
+		}, nil, "", "")
 		if err != nil {
 			t.Fatalf("Failed to make group: %v", err)
 		}

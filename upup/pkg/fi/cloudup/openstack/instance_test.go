@@ -19,10 +19,13 @@ package openstack
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"time"
 
+	"github.com/gophercloud/gophercloud/v2"
 	"github.com/gophercloud/gophercloud/v2/openstack/compute/v2/servers"
 )
 
@@ -86,4 +89,59 @@ func Test_WaitForStatusActiveResultsInTimeout(t *testing.T) {
 
 	expectedErr := context.DeadlineExceeded
 	assertTestResults(t, nil, expectedErr, actualErr)
+}
+
+type createInstanceTestCloud struct {
+	OpenstackCloud
+	client *gophercloud.ServiceClient
+}
+
+func (c createInstanceTestCloud) ComputeClient() *gophercloud.ServiceClient {
+	return c.client
+}
+
+func (c createInstanceTestCloud) GetInstance(id string) (*servers.Server, error) {
+	return &servers.Server{ID: id, Status: activeStatus}, nil
+}
+
+func TestCreateInstanceScopesMicroversion(t *testing.T) {
+	tests := []struct {
+		name             string
+		microversion     string
+		wantMicroversion string
+	}{
+		{name: "default", microversion: "", wantMicroversion: "2.47"},
+		{name: "volume type", microversion: ServerCreateVolumeTypeMicroversion, wantMicroversion: "2.67"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotMicroversion string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotMicroversion = r.Header.Get("X-OpenStack-Nova-API-Version")
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusAccepted)
+				fmt.Fprint(w, `{"server":{"id":"server-id","status":"ACTIVE"}}`)
+			}))
+			defer server.Close()
+
+			client := &gophercloud.ServiceClient{
+				ProviderClient: &gophercloud.ProviderClient{},
+				Endpoint:       server.URL + "/",
+				Type:           "compute",
+				Microversion:   "2.47",
+			}
+			cloud := createInstanceTestCloud{client: client}
+
+			if _, err := createInstance(cloud, servers.CreateOpts{Name: "node"}, nil, "", tc.microversion); err != nil {
+				t.Fatalf("createInstance failed: %v", err)
+			}
+			if gotMicroversion != tc.wantMicroversion {
+				t.Fatalf("expected request microversion %q, got %q", tc.wantMicroversion, gotMicroversion)
+			}
+			if client.Microversion != "2.47" {
+				t.Fatalf("shared compute client microversion changed to %q", client.Microversion)
+			}
+		})
+	}
 }
