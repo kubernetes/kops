@@ -957,7 +957,7 @@ func validateKubeAPIServer(v *kops.KubeAPIServerConfig, c *kops.Cluster, fldPath
 	}
 
 	if v.InsecurePort != nil {
-		field.Forbidden(fldPath.Child("insecurePort"), "insecurePort must not be set as of Kubernetes 1.24")
+		allErrs = append(allErrs, field.Forbidden(fldPath.Child("insecurePort"), "insecurePort must not be set as of Kubernetes 1.24"))
 	}
 
 	if v.AuditPolicyFile == "" && v.AuditWebhookConfigFile != "" {
