@@ -1086,16 +1086,8 @@ func validateKubelet(k *kops.KubeletConfigSpec, c *kops.Cluster, kubeletPath *fi
 			allErrs = append(allErrs, field.Forbidden(kubeletPath.Child("bootstrapKubeconfig"), "bootstrap tokens are not supported"))
 		}
 
-		if k.TopologyManagerPolicy != "" {
-			allErrs = append(allErrs, IsValidValue(kubeletPath.Child("topologyManagerPolicy"), &k.TopologyManagerPolicy, []string{"none", "best-effort", "restricted", "single-numa-node"})...)
-		}
-
 		if k.EnableCadvisorJsonEndpoints != nil {
 			allErrs = append(allErrs, field.Forbidden(kubeletPath.Child("enableCadvisorJsonEndpoints"), "enableCadvisorJsonEndpoints requires Kubernetes 1.18-1.20"))
-		}
-
-		if k.LogFormat != "" {
-			allErrs = append(allErrs, IsValidValue(kubeletPath.Child("logFormat"), &k.LogFormat, []string{"text", "json"})...)
 		}
 
 		if k.CPUCFSQuotaPeriod != nil {
@@ -1121,13 +1113,6 @@ func validateKubelet(k *kops.KubeletConfigSpec, c *kops.Cluster, kubeletPath *fi
 			}
 		}
 
-		containerRestartPeriod := k.CrashLoopBackOffMaxContainerRestartPeriod
-		if containerRestartPeriod != nil {
-			if containerRestartPeriod.Duration < time.Second || containerRestartPeriod.Duration > 300*time.Second {
-				allErrs = append(allErrs, field.Invalid(kubeletPath.Child("crashLoopBackOffMaxContainerRestartPeriod"), containerRestartPeriod.String(), "crashLoopBackOffMaxContainerRestartPeriod must be a value between 1s and 300s"))
-			}
-		}
-
 		if k.MemorySwapBehavior != "" {
 			allErrs = append(allErrs, IsValidValue(kubeletPath.Child("memorySwapBehavior"), &k.MemorySwapBehavior, []string{"LimitedSwap", "UnlimitedSwap"})...)
 		}
@@ -1140,12 +1125,35 @@ func validateKubelet(k *kops.KubeletConfigSpec, c *kops.Cluster, kubeletPath *fi
 			allErrs = append(allErrs, field.Invalid(kubeletPath.Child("kubeAPIBurst"), *k.KubeAPIBurst, "kubeAPIBurst cannot be negative"))
 		}
 
+		allErrs = append(allErrs, validateKubeletSettings(k, kubeletPath)...)
+
 		if k.Packages != nil {
 			allErrs = append(allErrs, validateKubeletPackagesConfig(k.Packages, kubeletPath.Child("packages"))...)
 		}
 
 		allErrs = append(allErrs, validateTaints(k.Taints, kubeletPath.Child("taints"))...)
 	}
+	return allErrs
+}
+
+func validateKubeletSettings(k *kops.KubeletConfigSpec, kubeletPath *field.Path) field.ErrorList {
+	allErrs := field.ErrorList{}
+
+	if k.TopologyManagerPolicy != "" {
+		allErrs = append(allErrs, IsValidValue(kubeletPath.Child("topologyManagerPolicy"), &k.TopologyManagerPolicy, []string{"none", "best-effort", "restricted", "single-numa-node"})...)
+	}
+
+	if k.LogFormat != "" {
+		allErrs = append(allErrs, IsValidValue(kubeletPath.Child("logFormat"), &k.LogFormat, []string{"text", "json"})...)
+	}
+
+	containerRestartPeriod := k.CrashLoopBackOffMaxContainerRestartPeriod
+	if containerRestartPeriod != nil {
+		if containerRestartPeriod.Duration < time.Second || containerRestartPeriod.Duration > 300*time.Second {
+			allErrs = append(allErrs, field.Invalid(kubeletPath.Child("crashLoopBackOffMaxContainerRestartPeriod"), containerRestartPeriod.String(), "crashLoopBackOffMaxContainerRestartPeriod must be a value between 1s and 300s"))
+		}
+	}
+
 	return allErrs
 }
 
