@@ -58,11 +58,13 @@ echo "KOPS_APISERVER_MAX_REQUESTS_INFLIGHT=${KOPS_APISERVER_MAX_REQUESTS_INFLIGH
 # cilium does not yet pass conformance tests (shared hostport test)
 #create_args="--networking cilium"
 create_args=()
-# Correctness Scale tests require nfs packages
-if [[ "${INSTANCE_NAME:-}" == *ami-amazon-linux* ]]; then
-  create_args+=("--set spec.packages=nfs-utils")
-else
-  create_args+=("--set spec.packages=nfs-common")
+if [[ "${SCALE_SCENARIO}" == "correctness" ]]; then
+  # Correctness Scale tests require nfs packages
+  if [[ "${INSTANCE_NAME:-}" == *ami-amazon-linux* ]]; then
+    create_args+=("--set spec.packages=nfs-utils")
+  else
+    create_args+=("--set spec.packages=nfs-common")
+  fi
 fi
 if [[ "${CLOUD_PROVIDER}" == "aws" ]]; then
   create_args+=("--network-cidr=10.0.0.0/16,10.1.0.0/16,10.2.0.0/16,10.3.0.0/16,10.4.0.0/16,10.5.0.0/16,10.6.0.0/16,10.7.0.0/16,10.8.0.0/16,10.9.0.0/16,10.10.0.0/16,10.11.0.0/16,10.12.0.0/16")
