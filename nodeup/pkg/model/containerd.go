@@ -123,8 +123,9 @@ func (b *ContainerdBuilder) installContainerd(c *fi.NodeupModelBuilderContext) e
 		c.AddTask(t)
 	}
 
-	// Add containerd binaries from containerd release package
-	f := b.Assets.FindMatches(regexp.MustCompile(`^bin/(containerd|ctr)`))
+	// Add containerd binaries from the containerd package archive (release
+	// archives use bin/; upstream CI staging archives use usr/local/bin/).
+	f := b.Assets.FindMatches(regexp.MustCompile(`^(usr/local/)?bin/(containerd|ctr)`))
 	if len(f) == 0 {
 		return fmt.Errorf("unable to find any containerd binaries in assets")
 	}
