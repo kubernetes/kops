@@ -31,6 +31,7 @@ import (
 	"k8s.io/kops/pkg/testutils"
 	"k8s.io/kops/pkg/tomlwriter"
 	"k8s.io/kops/upup/pkg/fi"
+	"k8s.io/kops/upup/pkg/fi/nodeup/nodetasks"
 	"k8s.io/kops/util/pkg/distributions"
 )
 
@@ -52,6 +53,75 @@ func TestContainerdBuilder_Complex(t *testing.T) {
 
 func TestContainerdBuilder_V3(t *testing.T) {
 	runContainerdBuilderTest(t, "v3", distributions.DistributionUbuntu2604)
+}
+
+func TestContainerdBuilder_UsrLocalBinArchive(t *testing.T) {
+	h := testutils.NewIntegrationTestHarness(t)
+	defer h.Close()
+
+	h.MockKopsVersion("1.18.0")
+	h.SetupMockAWS()
+
+	basedir := path.Join("tests/containerdbuilder/", "v3")
+	model, err := testutils.LoadModel(basedir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	nodeUpModelContext, err := BuildNodeupModelContext(model)
+	if err != nil {
+		t.Fatalf("error parsing cluster yaml %q: %v", basedir, err)
+	}
+	nodeUpModelContext.Distribution = distributions.DistributionUbuntu2604
+
+	nodeUpModelContext.Assets = fi.NewAssetStore("")
+	nodeUpModelContext.Assets.AddForTest("containerd", "usr/local/bin/containerd", "testing containerd content")
+	nodeUpModelContext.Assets.AddForTest("containerd-shim-runc-v2", "usr/local/bin/containerd-shim-runc-v2", "testing containerd content")
+	nodeUpModelContext.Assets.AddForTest("ctr", "usr/local/bin/ctr", "testing containerd content")
+	nodeUpModelContext.Assets.AddForTest("crictl", "usr/local/bin/crictl", "bundled crictl content")
+	nodeUpModelContext.Assets.AddForTest("runc", "usr/local/sbin/runc", "bundled runc content")
+	nodeUpModelContext.Assets.AddForTest("bridge", "opt/cni/bin/bridge", "bundled cni content")
+	nodeUpModelContext.Assets.AddForTest("10-containerd-net.conflist", "etc/cni/net.d/10-containerd-net.conflist", "bundled cni config")
+	nodeUpModelContext.Assets.AddForTest("runc.amd64", "https://github.com/opencontainers/runc/releases/download/v1.1.0/runc.amd64", "testing runc content")
+
+	if err := nodeUpModelContext.Init(); err != nil {
+		t.Fatalf("error from nodeupModelContext.Init(): %v", err)
+	}
+	ctx := &fi.NodeupModelBuilderContext{
+		Tasks: make(map[string]fi.NodeupTask),
+	}
+
+	builder := ContainerdBuilder{NodeupModelContext: nodeUpModelContext}
+	if err := builder.Build(ctx); err != nil {
+		t.Fatalf("error from ContainerdBuilder Build: %v", err)
+	}
+
+	for _, want := range []string{"File//usr/bin/containerd", "File//usr/bin/containerd-shim-runc-v2", "File//usr/bin/ctr"} {
+		if _, ok := ctx.Tasks[want]; !ok {
+			t.Errorf("expected task %q to be generated from usr/local/bin/ archive", want)
+		}
+	}
+	for _, unwanted := range []string{
+		"File//usr/bin/crictl",
+		"File//usr/bin/runc",
+		"File//usr/bin/bridge",
+		"File//usr/bin/10-containerd-net.conflist",
+	} {
+		if _, ok := ctx.Tasks[unwanted]; ok {
+			t.Errorf("unexpected task %q generated from bundled archive entry", unwanted)
+		}
+	}
+	runcTask, ok := ctx.Tasks["File//usr/sbin/runc"].(*nodetasks.File)
+	if !ok {
+		t.Fatalf("expected File//usr/sbin/runc task, got %T", ctx.Tasks["File//usr/sbin/runc"])
+	}
+	gotRunc, err := fi.ResourceAsString(runcTask.Contents)
+	if err != nil {
+		t.Fatalf("error reading runc task contents: %v", err)
+	}
+	if gotRunc != "testing runc content" {
+		t.Errorf("runc task contents = %q, want %q", gotRunc, "testing runc content")
+	}
 }
 
 func TestContainerdBuilder_Cgroupfs(t *testing.T) {
