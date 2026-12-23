@@ -98,11 +98,13 @@ func TestEtcHostsBuilder(t *testing.T) {
 			role:          kops.InstanceGroupRoleAPIServer,
 			instanceGroup: "apiserver-a",
 			usesNoneDNS:   true,
+			etcdClusters:  []string{"main", "events", "leases"},
 			etcdIPs:       []string{"10.0.0.2"},
 			expected: []nodetasks.HostRecord{
 				{Hostname: "api.internal." + clusterName, Addresses: []string{"127.0.0.1"}},
 				{Hostname: "main.etcd.internal." + clusterName, Addresses: []string{"10.0.0.2"}},
 				{Hostname: "events.etcd.internal." + clusterName, Addresses: []string{"10.0.0.2"}},
+				{Hostname: "leases.etcd.internal." + clusterName, Addresses: []string{"10.0.0.2"}},
 			},
 		},
 		{
