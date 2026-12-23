@@ -147,8 +147,22 @@ func main() {
 	var clientset simple.Clientset
 
 	if opt.Server != nil {
+		// Every /bootstrap request does one uncached single-key Node GET (and for direct GCE
+		// Karpenter instances, a NodeClaim lookup), and nodes retry until they join, so offered
+		// load scales with node count. Rely on API priority and fairness.
+		bootstrapConfig := rest.CopyConfig(mgr.GetConfig())
+		bootstrapConfig.QPS = -1
+
+		uncachedClient, err := client.New(bootstrapConfig, client.Options{
+			Scheme: mgr.GetScheme(),
+			Mapper: mgr.GetRESTMapper(),
+		})
+		if err != nil {
+			setupLog.Error(err, "error creating uncached client")
+			os.Exit(1)
+		}
+
 		var verifiers []bootstrap.Verifier
-		var err error
 		if opt.Server.Provider.AWS != nil {
 			verifier, err := awsbootstrap.NewAWSVerifier(ctx, opt.Server.Provider.AWS)
 			if err != nil {
@@ -158,7 +172,7 @@ func main() {
 			verifiers = append(verifiers, verifier)
 		}
 		if opt.Server.Provider.GCE != nil {
-			verifier, err := gcetpmverifier.NewTPMVerifier(opt.Server.Provider.GCE, capiManager)
+			verifier, err := gcetpmverifier.NewTPMVerifier(opt.Server.Provider.GCE, capiManager, uncachedClient)
 			if err != nil {
 				setupLog.Error(err, "unable to create verifier")
 				os.Exit(1)
@@ -225,21 +239,6 @@ func main() {
 
 		if len(verifiers) == 0 {
 			klog.Fatalf("server verifiers not provided")
-		}
-
-		// Every /bootstrap request does one uncached single-key Node GET, and nodes
-		// retry until they join, so offered load scales with node count. Rely on API
-		// priority and fairness.
-		bootstrapConfig := rest.CopyConfig(mgr.GetConfig())
-		bootstrapConfig.QPS = -1
-
-		uncachedClient, err := client.New(bootstrapConfig, client.Options{
-			Scheme: mgr.GetScheme(),
-			Mapper: mgr.GetRESTMapper(),
-		})
-		if err != nil {
-			setupLog.Error(err, "error creating uncached client")
-			os.Exit(1)
 		}
 
 		verifier := bootstrap.NewChainVerifier(verifiers...)
@@ -326,7 +325,7 @@ func addNodeController(ctx context.Context, mgr manager.Manager, opt *config.Opt
 		}
 
 	case "gce":
-		identifier, err = nodeidentitygce.New(opt.ClusterName, capiManager)
+		identifier, err = nodeidentitygce.New(opt.ClusterName, capiManager, mgr.GetAPIReader())
 		if err != nil {
 			return fmt.Errorf("error building node identifier: %w", err)
 		}

@@ -144,6 +144,21 @@ rules:
   - list
   - watch
   - patch
+{{- if and (eq GetCloudProvider "gce") IsControlPlaneMode }}
+- apiGroups:
+  - karpenter.sh
+  resources:
+  - nodeclaims
+  verbs:
+  - get
+  - list
+- apiGroups:
+  - karpenter.kops.k8s.io
+  resources:
+  - gcenodeclasses
+  verbs:
+  - get
+{{- end }}
 
 ---
 
