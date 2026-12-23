@@ -365,8 +365,9 @@ func (n *nodeUpConfigBuilder) BuildConfig(ig *kops.InstanceGroup, wellKnownAddre
 	// Bake control-plane IPs into /etc/hosts (for api.internal and kops-controller.internal):
 	//   - non-CP roles in any cluster that exposes kops-controller on the API LB,
 	//   - any role on clouds without DNS-based kops-controller discovery.
-	// CP nodes get api.internal=127.0.0.1 from etc_hosts.go's IsMaster branch and don't
-	// connect to kops-controller.internal externally, so they don't need APIServerIPs.
+	// Instances running kube-apiserver get api.internal=127.0.0.1 from etc_hosts.go's
+	// HasAPIServer branch and don't connect to kops-controller.internal externally, so they
+	// don't need APIServerIPs.
 	if cluster.UsesLoadBalancerForKopsController() && !ig.RunsAPIServer() {
 		bootConfig.APIServerIPs = controlPlaneIPs
 	} else {

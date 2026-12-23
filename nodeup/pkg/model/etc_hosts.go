@@ -37,12 +37,12 @@ func (b *EtcHostsBuilder) Build(c *fi.NodeupModelBuilderContext) error {
 		Name: "control-plane-address",
 	}
 
-	if b.IsMaster && !b.PublishesDNSRecords() {
+	if b.HasAPIServer && !b.PublishesDNSRecords() {
 		task.Records = append(task.Records, nodetasks.HostRecord{
 			Hostname:  b.APIInternalName(),
 			Addresses: []string{"127.0.0.1"},
 		})
-		if b.NodeupConfig.APIServerConfig.API.PublicName != "" {
+		if b.NodeupConfig.APIServerConfig != nil && b.NodeupConfig.APIServerConfig.API.PublicName != "" {
 			task.Records = append(task.Records, nodetasks.HostRecord{
 				Hostname:  b.NodeupConfig.APIServerConfig.API.PublicName,
 				Addresses: []string{"127.0.0.1"},
