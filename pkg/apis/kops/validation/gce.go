@@ -25,6 +25,21 @@ import (
 	"k8s.io/kops/upup/pkg/fi/cloudup/gce"
 )
 
+var (
+	gceValidNicTypes                  = []string{"GVNIC", "IDPF", "VIRTIO_NET"}
+	gceValidTotalEgressBandwidthTiers = []string{"DEFAULT", "TIER_1"}
+)
+
+func gceValidateInstanceGroupSpec(ig *kops.InstanceGroup, fldPath *field.Path) field.ErrorList {
+	if ig.Spec.GCE == nil {
+		return nil
+	}
+	allErrs := field.ErrorList{}
+	allErrs = append(allErrs, IsValidValue(fldPath.Child("nicType"), ig.Spec.GCE.NicType, gceValidNicTypes)...)
+	allErrs = append(allErrs, IsValidValue(fldPath.Child("totalEgressBandwidthTier"), ig.Spec.GCE.TotalEgressBandwidthTier, gceValidTotalEgressBandwidthTiers)...)
+	return allErrs
+}
+
 func gceValidateCluster(c *kops.Cluster) field.ErrorList {
 	allErrs := field.ErrorList{}
 
