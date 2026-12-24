@@ -245,11 +245,8 @@ func (d *deployer) createCluster(zones []string, adminAccess string, yes bool) e
 	}
 	args = appendIfUnset(args, "--cloud-labels", strings.Join(tags, ","))
 
-	isArm := false
+	isArm := isArmImage(d.CreateArgs)
 	if d.CreateArgs != "" {
-		if strings.Contains(d.CreateArgs, "arm64") {
-			isArm = true
-		}
 		createArgs, err := shlex.Split(d.CreateArgs)
 		if err != nil {
 			return err
@@ -547,7 +544,7 @@ func (d *deployer) awsInstanceTypes() []string {
 	add(nodeSizes...)
 
 	// Mirror the defaults in createCluster when the user did not pin sizes.
-	isArm := strings.Contains(d.CreateArgs, "arm64")
+	isArm := isArmImage(d.CreateArgs)
 	if len(cpSizes) == 0 {
 		if isArm {
 			add(awsDefaultArmControlPlaneSize)
@@ -559,6 +556,23 @@ func (d *deployer) awsInstanceTypes() []string {
 		add(awsDefaultArmNodeSize)
 	}
 	return types
+}
+
+// isArmImage reports whether the image flags in createArgs select an arm64 image.
+// Unrelated flags (such as containerd's urlArm64 override) can contain "arm64"
+// on amd64 clusters, so match image flags rather than the whole createArgs string.
+func isArmImage(createArgs string) bool {
+	hasArm := func(flags ...string) bool {
+		for _, flag := range flags {
+			if vals := extractFlagValues(createArgs, flag); len(vals) > 0 {
+				v := vals[len(vals)-1]
+				return strings.Contains(v, "arm64") || strings.Contains(v, "aarch64")
+			}
+		}
+		return false
+	}
+	return hasArm("--control-plane-image", "--master-image", "--image") ||
+		hasArm("--node-image", "--image")
 }
 
 // extractFlagValues returns every value passed for the given flag in args,
