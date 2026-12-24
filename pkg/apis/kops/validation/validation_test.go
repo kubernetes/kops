@@ -3027,6 +3027,40 @@ func TestValidateKubeletKubeAPIBurst(t *testing.T) {
 	}
 }
 
+func TestValidateKubeletShutdownGracePeriod(t *testing.T) {
+	grid := []struct {
+		Description    string
+		Input          kops.KubeletConfigSpec
+		ExpectedErrors []string
+	}{
+		{
+			Description:    "unset",
+			Input:          kops.KubeletConfigSpec{},
+			ExpectedErrors: []string{},
+		},
+		{
+			Description:    "critical pods within the grace period",
+			Input:          kops.KubeletConfigSpec{ShutdownGracePeriod: &metav1.Duration{Duration: 30 * time.Second}, ShutdownGracePeriodCriticalPods: &metav1.Duration{Duration: 10 * time.Second}},
+			ExpectedErrors: []string{},
+		},
+		{
+			Description:    "critical pods longer than the grace period",
+			Input:          kops.KubeletConfigSpec{ShutdownGracePeriod: &metav1.Duration{Duration: 10 * time.Second}, ShutdownGracePeriodCriticalPods: &metav1.Duration{Duration: 30 * time.Second}},
+			ExpectedErrors: []string{"Invalid value::spec.kubelet.shutdownGracePeriodCriticalPods"},
+		},
+		{
+			Description:    "critical pods without a grace period",
+			Input:          kops.KubeletConfigSpec{ShutdownGracePeriodCriticalPods: &metav1.Duration{Duration: 10 * time.Second}},
+			ExpectedErrors: []string{"Forbidden::spec.kubelet.shutdownGracePeriodCriticalPods"},
+		},
+	}
+
+	for _, g := range grid {
+		errs := validateKubelet(&g.Input, &kops.Cluster{}, field.NewPath("spec", "kubelet"))
+		testErrors(t, g.Description, errs, g.ExpectedErrors)
+	}
+}
+
 func TestValidateKubeletPackages(t *testing.T) {
 	grid := []struct {
 		Input          kops.KubeletConfigSpec
