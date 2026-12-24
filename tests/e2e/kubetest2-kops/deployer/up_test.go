@@ -277,3 +277,55 @@ func TestAWSBastionFallbackOverrides(t *testing.T) {
 		})
 	}
 }
+
+func TestIsArmImage(t *testing.T) {
+	cases := []struct {
+		name       string
+		createArgs string
+		want       bool
+	}{
+		{
+			name:       "empty",
+			createArgs: "",
+			want:       false,
+		},
+		{
+			name:       "amd64 image with arm64 containerd override",
+			createArgs: "--image='099720109477/ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-20261120' --set=cluster.spec.containerd.packages.urlArm64=https://storage.googleapis.com/k8s-staging-cri-tools/containerd/main/containerd-cni-2.4.0-496-g4480c2277.linux-arm64.tar.gz",
+			want:       false,
+		},
+		{
+			name:       "arm64 image in equals form",
+			createArgs: "--image='099720109477/ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-arm64-server-20261120'",
+			want:       true,
+		},
+		{
+			name:       "arm64 image in space form",
+			createArgs: "--image 099720109477/ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-arm64-server-20261120",
+			want:       true,
+		},
+		{
+			name:       "aarch64 image",
+			createArgs: "--image=al2023-ami-aarch64",
+			want:       true,
+		},
+		{
+			name:       "arm64 base image overridden to amd64 on control plane and nodes",
+			createArgs: "--image=ubuntu-arm64 --control-plane-image=ubuntu-amd64 --node-image=ubuntu-amd64",
+			want:       false,
+		},
+		{
+			name:       "arm64 node image override",
+			createArgs: "--image=ubuntu-amd64 --node-image=ubuntu-arm64",
+			want:       true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isArmImage(tc.createArgs); got != tc.want {
+				t.Errorf("isArmImage(%q) = %v, want %v", tc.createArgs, got, tc.want)
+			}
+		})
+	}
+}
