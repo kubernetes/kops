@@ -280,6 +280,9 @@ resource "google_compute_firewall" "master-to-node-minimal-gce-private-example-c
 
 resource "google_compute_firewall" "node-to-master-minimal-gce-private-example-com" {
   allow {
+    protocol = "icmp"
+  }
+  allow {
     ports    = ["10249"]
     protocol = "tcp"
   }

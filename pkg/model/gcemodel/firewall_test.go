@@ -28,7 +28,7 @@ import (
 )
 
 // cniAllowances are the protocols and ports that only some CNIs need.
-var cniAllowances = []string{"ipip", "tcp:179", "udp:6081", "udp:8285", "udp:8472"}
+var cniAllowances = []string{"ipip", "tcp:179", "tcp:4240", "udp:6081", "udp:8285", "udp:8472"}
 
 func TestFirewallCNIAllowances(t *testing.T) {
 	// Traffic between nodes, and from the control plane, is allowed on all UDP ports.
@@ -67,16 +67,17 @@ func TestFirewallCNIAllowances(t *testing.T) {
 		{
 			name:         "cilium vxlan",
 			networking:   kops.NetworkingSpec{Cilium: &kops.CiliumNetworkingSpec{Tunnel: "vxlan"}},
-			nodeToMaster: []string{"udp:8472"},
+			nodeToMaster: []string{"tcp:4240", "udp:8472"},
 		},
 		{
 			name:         "cilium geneve",
 			networking:   kops.NetworkingSpec{Cilium: &kops.CiliumNetworkingSpec{Tunnel: "geneve"}},
-			nodeToMaster: []string{"udp:6081"},
+			nodeToMaster: []string{"tcp:4240", "udp:6081"},
 		},
 		{
-			name:       "cilium without tunnel",
-			networking: kops.NetworkingSpec{Cilium: &kops.CiliumNetworkingSpec{Tunnel: "disabled"}},
+			name:         "cilium without tunnel",
+			networking:   kops.NetworkingSpec{Cilium: &kops.CiliumNetworkingSpec{Tunnel: "disabled"}},
+			nodeToMaster: []string{"tcp:4240"},
 		},
 	}
 	for _, g := range grid {
