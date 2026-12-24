@@ -44,6 +44,7 @@ CLONE_ARGS=
 if [ -n "$LBC_VERSION" ]; then
     CLONE_ARGS="-b ${LBC_VERSION}"
 fi
+echo "Cloning aws-load-balancer-controller at ${LBC_VERSION:-the default branch}"
 # shellcheck disable=SC2086
 git clone ${CLONE_ARGS} https://github.com/kubernetes-sigs/aws-load-balancer-controller .
 
