@@ -421,10 +421,12 @@ func (n *nodeUpConfigBuilder) BuildConfig(ig *kops.InstanceGroup, wellKnownAddre
 
 	config.Images = n.imagesForRole(role)
 
-	if hostsEtcd {
+	if hostsEtcd || role.HasAPIServer() {
 		for _, etcdCluster := range cluster.Spec.EtcdClusters {
 			config.EtcdClusterNames = append(config.EtcdClusterNames, etcdCluster.Name)
 		}
+	}
+	if hostsEtcd {
 		config.EtcdManifests = n.etcdManifests[ig.Name]
 	}
 	// Historically every instance group with an API server ran kops-channels. When the cluster
