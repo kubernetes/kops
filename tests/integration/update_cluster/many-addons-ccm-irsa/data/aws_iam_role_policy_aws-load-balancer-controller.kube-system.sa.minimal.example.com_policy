@@ -1,6 +1,11 @@
 {
   "Statement": [
     {
+      "Action": "secretsmanager:CreateSecret",
+      "Effect": "Allow",
+      "Resource": "arn:aws-test:secretsmanager:*:*:secret:elasticloadbalancing-nlb*"
+    },
+    {
       "Action": "ec2:CreateTags",
       "Condition": {
         "StringEquals": {
@@ -48,6 +53,7 @@
         "ec2:DescribeVpcPeeringConnections",
         "ec2:DescribeVpcs",
         "ec2:GetSecurityGroupsForVpc",
+        "ec2:ValidateSecurityGroupQuotasForInterface",
         "elasticloadbalancing:DescribeCapacityReservation",
         "elasticloadbalancing:DescribeListenerAttributes",
         "elasticloadbalancing:DescribeListenerCertificates",
