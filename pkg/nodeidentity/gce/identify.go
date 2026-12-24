@@ -18,7 +18,9 @@ package gce
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"strings"
 
@@ -29,6 +31,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/klog/v2"
 	"k8s.io/kops/pkg/apis/kops"
+	"k8s.io/kops/pkg/collections"
 	"k8s.io/kops/pkg/nodeidentity"
 	"k8s.io/kops/pkg/nodeidentity/clusterapi"
 	"k8s.io/kops/pkg/nodeidentity/clusterapi/capimanager"
@@ -39,6 +42,11 @@ import (
 // MetadataKeyInstanceGroupName is the key for the metadata that specifies the instance group name
 // This is used by the gce nodeidentifier to securely identify the node instancegroup
 const MetadataKeyInstanceGroupName = "kops-k8s-io-instance-group-name"
+
+// MetadataKeyNodeLabels is the key for JSON-encoded InstanceGroup.spec.nodeLabels on the instance template.
+// Storing labels in immutable instance template metadata avoids GCE label length and character limits
+// while preventing an instance from forging its own labels.
+const MetadataKeyNodeLabels = "kops-k8s-io-node-labels"
 
 // LabelKeyCAPIRoleName is the label key used by the Cluster API Provider GCP to indicate the role of the instance.
 const LabelKeyCAPIRoleName = "capg-role"
@@ -143,6 +151,7 @@ func (i *nodeIdentifier) IdentifyNode(ctx context.Context, node *corev1.Node) (*
 	}
 
 	var igName string
+	var templateLabels map[string]string
 	if capiMachine == nil {
 		instanceTemplate, err := gce.GetInstanceTemplateForMIGMember(ctx, i.computeService, i.project, instance)
 		if err != nil {
@@ -153,17 +162,49 @@ func (i *nodeIdentifier) IdentifyNode(ctx context.Context, node *corev1.Node) (*
 		if igName == "" {
 			return nil, fmt.Errorf("ig name not set on instance template %s", instanceTemplate.Name)
 		}
+
+		templateLabels, err = nodeLabelsFromMetadata(instanceTemplate.Properties.Metadata)
+		if err != nil {
+			return nil, fmt.Errorf("parsing %s on instance template %s: %w", MetadataKeyNodeLabels, instanceTemplate.Name, err)
+		}
 	}
 
 	info := &nodeidentity.Info{}
 	// info.InstanceID TODO: InstanceID is only used by the provider?
 
-	labels := nodeLabelsForTags(i.clusterName, instance.Tags.Items, instance.SelfLink)
+	labels := make(map[string]string, len(templateLabels))
+	maps.Copy(labels, templateLabels)
+	maps.Copy(labels, nodeLabelsForTags(i.clusterName, instance.Tags.Items, instance.SelfLink))
 	if igName != "" {
 		labels[kops.NodeLabelInstanceGroup] = igName
 	}
 	info.Labels = labels
 	return info, nil
+}
+
+// nodeLabelsFromMetadata parses JSON-encoded node labels from instance template metadata,
+// skipping kOps-managed role labels so role assignment stays authoritative from network tags.
+func nodeLabelsFromMetadata(md *compute.Metadata) (map[string]string, error) {
+	raw := gce.GetMetadataValue(md, MetadataKeyNodeLabels)
+	if raw == "" {
+		return nil, nil
+	}
+	var parsed map[string]string
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+		return nil, err
+	}
+	if len(parsed) == 0 {
+		return nil, nil
+	}
+	roleLabels := collections.NewSet(nodelabels.All()...)
+	labels := make(map[string]string, len(parsed))
+	for k, v := range parsed {
+		if roleLabels.Has(k) {
+			continue
+		}
+		labels[k] = v
+	}
+	return labels, nil
 }
 
 // nodeLabelsForTags maps an instance's network tags to the node role labels kops-controller
