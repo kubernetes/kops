@@ -1092,6 +1092,7 @@ func AddAWSLoadbalancerControllerPermissions(p *Policy, enableWAF, enableWAFv2, 
 		"ec2:DescribeVpcs",
 		"ec2:DescribeAccountAttributes",
 		"ec2:GetSecurityGroupsForVpc",
+		"ec2:ValidateSecurityGroupQuotasForInterface",
 
 		"elasticloadbalancing:DescribeCapacityReservation",
 		"elasticloadbalancing:DescribeListeners",
@@ -1169,6 +1170,12 @@ func AddAWSLoadbalancerControllerPermissions(p *Policy, enableWAF, enableWAFv2, 
 	p.unconditionalAction.Insert(
 		"elasticloadbalancing:SetRulePriorities",
 	)
+	// NLB stores the QUIC connection ID encryption key in a secret with this name prefix.
+	p.Statement = append(p.Statement, &Statement{
+		Effect:   StatementEffectAllow,
+		Action:   stringorset.Of("secretsmanager:CreateSecret"),
+		Resource: stringorset.String(fmt.Sprintf("arn:%s:secretsmanager:*:*:secret:elasticloadbalancing-nlb*", p.partition)),
+	})
 	p.AddEC2CreateAction(
 		[]string{
 			"CreateSecurityGroup",

@@ -211,6 +211,11 @@
       ]
     },
     {
+      "Action": "secretsmanager:CreateSecret",
+      "Effect": "Allow",
+      "Resource": "arn:aws-test:secretsmanager:*:*:secret:elasticloadbalancing-nlb*"
+    },
+    {
       "Action": "ec2:CreateTags",
       "Condition": {
         "StringEquals": {
@@ -321,6 +326,7 @@
         "ec2:GetSecurityGroupsForVpc",
         "ec2:ModifyNetworkInterfaceAttribute",
         "ec2:UnassignPrivateIpAddresses",
+        "ec2:ValidateSecurityGroupQuotasForInterface",
         "elasticloadbalancing:DescribeCapacityReservation",
         "elasticloadbalancing:DescribeListenerAttributes",
         "elasticloadbalancing:DescribeListenerCertificates",

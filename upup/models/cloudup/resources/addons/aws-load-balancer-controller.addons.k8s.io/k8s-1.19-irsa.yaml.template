@@ -1744,6 +1744,45 @@ spec:
                           - "on"
                           - "off"
                           type: string
+                        clientCertificateIdentityFilters:
+                          description: (NLB only) Allows you to control which authenticated
+                            clients can access your service based on specific attributes
+                            in the client certificate. The load balancer evaluates
+                            the client certificate against the filters you define.
+                            Filters are evaluated using OR logic.
+                          items:
+                            properties:
+                              action:
+                                description: Action to take when there is a match.
+                                enum:
+                                - accept
+                                type: string
+                              field:
+                                description: Field in the client certificate.
+                                enum:
+                                - subject-cn
+                                - subject-ou
+                                - san-dns
+                                - san-uri
+                                type: string
+                              matchType:
+                                description: Method for matching the value.
+                                enum:
+                                - exact
+                                - prefix
+                                type: string
+                              value:
+                                description: Value to match against.
+                                maxLength: 256
+                                minLength: 1
+                                type: string
+                            required:
+                            - action
+                            - field
+                            - matchType
+                            - value
+                            type: object
+                          type: array
                         ignoreClientCertificateExpiry:
                           description: Indicates whether expired client certificates
                             are ignored.
@@ -1775,6 +1814,9 @@ spec:
                       - message: Mutual Authentication mode 'off' or 'passthrough'
                           does not support 'advertiseTrustStoreCaNames'
                         rule: '!(self.mode != ''verify'' && has(self.advertiseTrustStoreCaNames))'
+                      - message: Mutual Authentication mode 'off' or 'passthrough'
+                          does not support 'clientCertificateIdentityFilters'
+                        rule: '!(self.mode != ''verify'' && has(self.clientCertificateIdentityFilters))'
                     protocolPort:
                       description: protocolPort is identifier for the listener on
                         load balancer. It should be of the form PROTOCOL:PORT
@@ -1920,7 +1962,7 @@ spec:
               sourceRanges:
                 description: |-
                   sourceRanges an optional list of CIDRs that are allowed to access the LB.
-                  IPv4 and IPv6 CIDRs are canonicalized. Defaults to 0.0.0.0/0 and ::/0.
+                  IPv4 and IPv6 CIDRs are canonicalized. The 0.0.0.0/0 and ::/0 default applies only when sourceRanges is unset and securityGroupPrefixes is empty; setting sourceRanges (even to an empty list) or a non-empty securityGroupPrefixes removes it.
                 items:
                   type: string
                 type: array
@@ -2271,7 +2313,7 @@ spec:
               sourceRanges:
                 description: |-
                   sourceRanges an optional list of CIDRs that are allowed to access the LB.
-                  IPv4 and IPv6 CIDRs are canonicalized. Defaults to 0.0.0.0/0 and ::/0.
+                  IPv4 and IPv6 CIDRs are canonicalized. The 0.0.0.0/0 and ::/0 default applies only when sourceRanges is unset and securityGroupPrefixes is empty; setting sourceRanges (even to an empty list) or a non-empty securityGroupPrefixes removes it.
                 items:
                   type: string
                 type: array
@@ -2717,6 +2759,24 @@ spec:
                     type: object
                 type: object
                 x-kubernetes-map-type: atomic
+              quicCidEncryptionKeyDelivery:
+                description: |-
+                  quicCidEncryptionKeyDelivery configures how the QUIC CID encryption key is delivered to the
+                  target pods. It applies only to QUIC/TCP_QUIC target groups with encryption enabled. If
+                  omitted, key delivery defaults to LBCManaged with pod mount auto-injection. For LBC-managed
+                  TargetGroupBindings this is populated from the Service annotation or Gateway
+                  TargetGroupConfiguration; for a TargetGroupBinding you create yourself against an externally
+                  managed target group, set it directly here.
+                properties:
+                  mode:
+                    default: LBCManaged
+                    description: mode selects who delivers the key. Defaults to LBCManaged
+                      when omitted.
+                    enum:
+                    - LBCManaged
+                    - CustomerManaged
+                    type: string
+                type: object
               registerTargetsWithPodAvailabilityZone:
                 description: |-
                   registerTargetsWithPodAvailabilityZone specifies whether cross-account targets are registered with the
@@ -2760,6 +2820,7 @@ spec:
                 - TCP_UDP
                 - QUIC
                 - TCP_QUIC
+                - GENEVE
                 type: string
               targetType:
                 description: targetType is the TargetType of TargetGroup. If unspecified,
@@ -2839,6 +2900,30 @@ spec:
                 description: The generation observed by the TargetGroupBinding controller.
                 format: int64
                 type: integer
+              quicCidEncryption:
+                description: |-
+                  QuicCidEncryption reflects the QUIC CID encryption state of the target group.
+                  The presence of secretArn indicates QUIC CID encryption is enabled.
+                properties:
+                  reason:
+                    description: |-
+                      Reason describes why the QUIC CID encryption secret is impaired. It is populated only when the
+                      secret status is impaired and identifies the underlying cause so the condition can be
+                      diagnosed and resolved.
+                    type: string
+                  secretArn:
+                    description: |-
+                      SecretArn is the ARN of the NLB-managed Secrets Manager secret holding the QUIC CID
+                      encryption key. Its presence indicates QUIC CID encryption is enabled on the target group.
+                    type: string
+                  secretStatus:
+                    description: |-
+                      SecretStatus reflects the health of the QUIC CID encryption secret as reported by the load
+                      balancer. The secret is active when it is accessible and QUIC CID encryption is operating
+                      normally, and impaired when the load balancer cannot use the secret and QUIC CID encryption
+                      is degraded.
+                    type: string
+                type: object
             type: object
         type: object
     served: true
@@ -3037,6 +3122,35 @@ spec:
                     - HTTP2
                     - GRPC
                     type: string
+                  quicCidEncryption:
+                    description: |-
+                      quicCidEncryption [Network Load Balancer] configures QUIC connection ID (CID) encryption for the target group.
+                      This value can't be modified after target group creation.
+                    properties:
+                      enabled:
+                        description: |-
+                          enabled turns on QUIC connection ID encryption for the target group.
+                          When enabled, NLB automatically creates and manages the encryption key in AWS Secrets Manager.
+                          This value can't be modified after target group creation.
+                        type: boolean
+                    required:
+                    - enabled
+                    type: object
+                  quicCidEncryptionKeyDelivery:
+                    description: |-
+                      quicCidEncryptionKeyDelivery [Network Load Balancer] configures how the QUIC CID encryption
+                      key is delivered to targets. Applies only when quicCidEncryption is enabled. If omitted,
+                      key delivery defaults to LBCManaged with pod mount auto-injection.
+                    properties:
+                      mode:
+                        default: LBCManaged
+                        description: mode selects who delivers the key. Defaults to
+                          LBCManaged when omitted.
+                        enum:
+                        - LBCManaged
+                        - CustomerManaged
+                        type: string
+                    type: object
                   tags:
                     additionalProperties:
                       type: string
@@ -3238,6 +3352,35 @@ spec:
                           - HTTP2
                           - GRPC
                           type: string
+                        quicCidEncryption:
+                          description: |-
+                            quicCidEncryption [Network Load Balancer] configures QUIC connection ID (CID) encryption for the target group.
+                            This value can't be modified after target group creation.
+                          properties:
+                            enabled:
+                              description: |-
+                                enabled turns on QUIC connection ID encryption for the target group.
+                                When enabled, NLB automatically creates and manages the encryption key in AWS Secrets Manager.
+                                This value can't be modified after target group creation.
+                              type: boolean
+                          required:
+                          - enabled
+                          type: object
+                        quicCidEncryptionKeyDelivery:
+                          description: |-
+                            quicCidEncryptionKeyDelivery [Network Load Balancer] configures how the QUIC CID encryption
+                            key is delivered to targets. Applies only when quicCidEncryption is enabled. If omitted,
+                            key delivery defaults to LBCManaged with pod mount auto-injection.
+                          properties:
+                            mode:
+                              default: LBCManaged
+                              description: mode selects who delivers the key. Defaults
+                                to LBCManaged when omitted.
+                              enum:
+                              - LBCManaged
+                              - CustomerManaged
+                              type: string
+                          type: object
                         tags:
                           additionalProperties:
                             type: string
@@ -3510,6 +3653,35 @@ spec:
                     - HTTP2
                     - GRPC
                     type: string
+                  quicCidEncryption:
+                    description: |-
+                      quicCidEncryption [Network Load Balancer] configures QUIC connection ID (CID) encryption for the target group.
+                      This value can't be modified after target group creation.
+                    properties:
+                      enabled:
+                        description: |-
+                          enabled turns on QUIC connection ID encryption for the target group.
+                          When enabled, NLB automatically creates and manages the encryption key in AWS Secrets Manager.
+                          This value can't be modified after target group creation.
+                        type: boolean
+                    required:
+                    - enabled
+                    type: object
+                  quicCidEncryptionKeyDelivery:
+                    description: |-
+                      quicCidEncryptionKeyDelivery [Network Load Balancer] configures how the QUIC CID encryption
+                      key is delivered to targets. Applies only when quicCidEncryption is enabled. If omitted,
+                      key delivery defaults to LBCManaged with pod mount auto-injection.
+                    properties:
+                      mode:
+                        default: LBCManaged
+                        description: mode selects who delivers the key. Defaults to
+                          LBCManaged when omitted.
+                        enum:
+                        - LBCManaged
+                        - CustomerManaged
+                        type: string
+                    type: object
                   tags:
                     additionalProperties:
                       type: string
@@ -3711,6 +3883,35 @@ spec:
                           - HTTP2
                           - GRPC
                           type: string
+                        quicCidEncryption:
+                          description: |-
+                            quicCidEncryption [Network Load Balancer] configures QUIC connection ID (CID) encryption for the target group.
+                            This value can't be modified after target group creation.
+                          properties:
+                            enabled:
+                              description: |-
+                                enabled turns on QUIC connection ID encryption for the target group.
+                                When enabled, NLB automatically creates and manages the encryption key in AWS Secrets Manager.
+                                This value can't be modified after target group creation.
+                              type: boolean
+                          required:
+                          - enabled
+                          type: object
+                        quicCidEncryptionKeyDelivery:
+                          description: |-
+                            quicCidEncryptionKeyDelivery [Network Load Balancer] configures how the QUIC CID encryption
+                            key is delivered to targets. Applies only when quicCidEncryption is enabled. If omitted,
+                            key delivery defaults to LBCManaged with pod mount auto-injection.
+                          properties:
+                            mode:
+                              default: LBCManaged
+                              description: mode selects who delivers the key. Defaults
+                                to LBCManaged when omitted.
+                              enum:
+                              - LBCManaged
+                              - CustomerManaged
+                              type: string
+                          type: object
                         tags:
                           additionalProperties:
                             type: string
@@ -3813,8 +4014,8 @@ metadata:
     app.kubernetes.io/instance: aws-load-balancer-controller
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: aws-load-balancer-controller
-    app.kubernetes.io/version: v3.6.3
-    helm.sh/chart: aws-load-balancer-controller-3.6.3
+    app.kubernetes.io/version: v3.8.0
+    helm.sh/chart: aws-load-balancer-controller-3.8.0
   name: aws-load-balancer-controller
   namespace: kube-system
 ---
@@ -3825,8 +4026,8 @@ metadata:
     app.kubernetes.io/instance: aws-load-balancer-controller
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: aws-load-balancer-controller
-    app.kubernetes.io/version: v3.6.3
-    helm.sh/chart: aws-load-balancer-controller-3.6.3
+    app.kubernetes.io/version: v3.8.0
+    helm.sh/chart: aws-load-balancer-controller-3.8.0
   name: aws-load-balancer-controller-leader-election-role
   namespace: kube-system
 rules:
@@ -3870,8 +4071,8 @@ metadata:
     app.kubernetes.io/instance: aws-load-balancer-controller
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: aws-load-balancer-controller
-    app.kubernetes.io/version: v3.6.3
-    helm.sh/chart: aws-load-balancer-controller-3.6.3
+    app.kubernetes.io/version: v3.8.0
+    helm.sh/chart: aws-load-balancer-controller-3.8.0
   name: aws-load-balancer-controller-role
 rules:
 - apiGroups:
@@ -3973,6 +4174,7 @@ rules:
 - apiGroups:
   - elbv2.k8s.aws
   resources:
+  - targetgroupbindings/finalizers
   - targetgroupbindings/status
   verbs:
   - patch
@@ -4092,6 +4294,18 @@ rules:
   - get
   - list
   - watch
+- apiGroups:
+  - secrets-store.csi.x-k8s.io
+  resources:
+  - secretproviderclasses
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -4100,8 +4314,8 @@ metadata:
     app.kubernetes.io/instance: aws-load-balancer-controller
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: aws-load-balancer-controller
-    app.kubernetes.io/version: v3.6.3
-    helm.sh/chart: aws-load-balancer-controller-3.6.3
+    app.kubernetes.io/version: v3.8.0
+    helm.sh/chart: aws-load-balancer-controller-3.8.0
   name: aws-load-balancer-controller-leader-election-rolebinding
   namespace: kube-system
 roleRef:
@@ -4120,8 +4334,8 @@ metadata:
     app.kubernetes.io/instance: aws-load-balancer-controller
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: aws-load-balancer-controller
-    app.kubernetes.io/version: v3.6.3
-    helm.sh/chart: aws-load-balancer-controller-3.6.3
+    app.kubernetes.io/version: v3.8.0
+    helm.sh/chart: aws-load-balancer-controller-3.8.0
   name: aws-load-balancer-controller-rolebinding
 roleRef:
   apiGroup: rbac.authorization.k8s.io
@@ -4140,8 +4354,8 @@ metadata:
     app.kubernetes.io/instance: aws-load-balancer-controller
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: aws-load-balancer-controller
-    app.kubernetes.io/version: v3.6.3
-    helm.sh/chart: aws-load-balancer-controller-3.6.3
+    app.kubernetes.io/version: v3.8.0
+    helm.sh/chart: aws-load-balancer-controller-3.8.0
     prometheus.io/service-monitor: "false"
   name: aws-load-balancer-webhook-service
   namespace: kube-system
@@ -4161,8 +4375,8 @@ metadata:
     app.kubernetes.io/instance: aws-load-balancer-controller
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: aws-load-balancer-controller
-    app.kubernetes.io/version: v3.6.3
-    helm.sh/chart: aws-load-balancer-controller-3.6.3
+    app.kubernetes.io/version: v3.8.0
+    helm.sh/chart: aws-load-balancer-controller-3.8.0
   name: aws-load-balancer-controller
   namespace: kube-system
 spec:
@@ -4215,7 +4429,7 @@ spec:
               apiVersion: v1
               fieldPath: spec.nodeName
         image: public.ecr.aws/eks/aws-load-balancer-controller:{{ or .CloudProvider.AWS.LoadBalancerController.Version
-          `v3.6.3` }}
+          `v3.8.0` }}
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 2
@@ -4279,8 +4493,8 @@ metadata:
     app.kubernetes.io/instance: aws-load-balancer-controller
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: aws-load-balancer-controller
-    app.kubernetes.io/version: v3.6.3
-    helm.sh/chart: aws-load-balancer-controller-3.6.3
+    app.kubernetes.io/version: v3.8.0
+    helm.sh/chart: aws-load-balancer-controller-3.8.0
   name: aws-load-balancer-serving-cert
   namespace: kube-system
 spec:
@@ -4301,8 +4515,8 @@ metadata:
     app.kubernetes.io/instance: aws-load-balancer-controller
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: aws-load-balancer-controller
-    app.kubernetes.io/version: v3.6.3
-    helm.sh/chart: aws-load-balancer-controller-3.6.3
+    app.kubernetes.io/version: v3.8.0
+    helm.sh/chart: aws-load-balancer-controller-3.8.0
   name: aws-load-balancer-selfsigned-issuer
   namespace: kube-system
 spec:
@@ -4315,8 +4529,8 @@ metadata:
     app.kubernetes.io/instance: aws-load-balancer-controller
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: aws-load-balancer-controller
-    app.kubernetes.io/version: v3.6.3
-    helm.sh/chart: aws-load-balancer-controller-3.6.3
+    app.kubernetes.io/version: v3.8.0
+    helm.sh/chart: aws-load-balancer-controller-3.8.0
   name: alb
 ---
 apiVersion: networking.k8s.io/v1
@@ -4326,8 +4540,8 @@ metadata:
     app.kubernetes.io/instance: aws-load-balancer-controller
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: aws-load-balancer-controller
-    app.kubernetes.io/version: v3.6.3
-    helm.sh/chart: aws-load-balancer-controller-3.6.3
+    app.kubernetes.io/version: v3.8.0
+    helm.sh/chart: aws-load-balancer-controller-3.8.0
   name: alb
 spec:
   controller: ingress.k8s.aws/alb
@@ -4341,8 +4555,8 @@ metadata:
     app.kubernetes.io/instance: aws-load-balancer-controller
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: aws-load-balancer-controller
-    app.kubernetes.io/version: v3.6.3
-    helm.sh/chart: aws-load-balancer-controller-3.6.3
+    app.kubernetes.io/version: v3.8.0
+    helm.sh/chart: aws-load-balancer-controller-3.8.0
   name: aws-load-balancer-webhook
 webhooks:
 - admissionReviewVersions:
@@ -4385,6 +4599,37 @@ webhooks:
       path: /mutate-v1-pod-server-id
   failurePolicy: Fail
   name: quicid.elbv2.k8s.aws
+  namespaceSelector:
+    matchExpressions:
+    - key: elbv2.k8s.aws/quic-server-id-inject
+      operator: In
+      values:
+      - enabled
+  objectSelector:
+    matchExpressions:
+    - key: app.kubernetes.io/name
+      operator: NotIn
+      values:
+      - aws-load-balancer-controller
+  rules:
+  - apiGroups:
+    - ""
+    apiVersions:
+    - v1
+    operations:
+    - CREATE
+    resources:
+    - pods
+  sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: aws-load-balancer-webhook-service
+      namespace: kube-system
+      path: /mutate-v1-pod-quic-cid
+  failurePolicy: Ignore
+  name: quiccidmount.elbv2.k8s.aws
   namespaceSelector:
     matchExpressions:
     - key: elbv2.k8s.aws/quic-server-id-inject
@@ -4533,8 +4778,8 @@ metadata:
     app.kubernetes.io/instance: aws-load-balancer-controller
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: aws-load-balancer-controller
-    app.kubernetes.io/version: v3.6.3
-    helm.sh/chart: aws-load-balancer-controller-3.6.3
+    app.kubernetes.io/version: v3.8.0
+    helm.sh/chart: aws-load-balancer-controller-3.8.0
   name: aws-load-balancer-webhook
 webhooks:
 - admissionReviewVersions:
@@ -4593,8 +4838,6 @@ webhooks:
   failurePolicy: Fail
   matchPolicy: Equivalent
   name: vingress.elbv2.k8s.aws
-  namespaceSelector: null
-  objectSelector: null
   rules:
   - apiGroups:
     - networking.k8s.io

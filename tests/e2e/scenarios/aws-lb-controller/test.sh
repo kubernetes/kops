@@ -32,7 +32,11 @@ REPORT_DIR="${ARTIFACTS:-$(pwd)/_artifacts}/aws-lb-controller"
 mkdir -p "${REPORT_DIR}"
 
 # Clone the aws-load-balancer-controller repo at the version deployed in the cluster
-LBC_VERSION=$(kubectl get deployment -n kube-system aws-load-balancer-controller -o jsonpath='{.spec.template.spec.containers[?(@.name=="controller")].image}' | cut -d':' -f2-)
+LBC_VERSION=$(kubectl get deployment -n kube-system aws-load-balancer-controller -o jsonpath='{.spec.template.spec.containers[?(@.name=="aws-load-balancer-controller")].image}' | cut -d':' -f2-)
+if [ -z "${LBC_VERSION}" ]; then
+    echo "could not read the aws-load-balancer-controller version from the cluster" >&2
+    exit 1
+fi
 TEMPDIR=$(mktemp -dt kops.XXXXXXXXX)
 cd "${TEMPDIR}"
 
@@ -40,12 +44,8 @@ KUBECONFIG=$(mktemp -t kops.XXXXXXXXX)
 export KUBECONFIG
 "${KOPS}" export kubecfg --name "${CLUSTER_NAME}" --admin --kubeconfig "${KUBECONFIG}"
 
-CLONE_ARGS=
-if [ -n "$LBC_VERSION" ]; then
-    CLONE_ARGS="-b ${LBC_VERSION}"
-fi
-# shellcheck disable=SC2086
-git clone ${CLONE_ARGS} https://github.com/kubernetes-sigs/aws-load-balancer-controller .
+echo "Cloning aws-load-balancer-controller at ${LBC_VERSION}"
+git clone -b "${LBC_VERSION}" https://github.com/kubernetes-sigs/aws-load-balancer-controller .
 
 # Install the ginkgo CLI at the version the cloned repo builds its tests against,
 # rather than whatever is newest, so the CLI and the library cannot skew.

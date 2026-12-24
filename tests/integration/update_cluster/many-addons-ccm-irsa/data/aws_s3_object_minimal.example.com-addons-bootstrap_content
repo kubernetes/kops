@@ -169,7 +169,7 @@ spec:
       k8s-addon: node-termination-handler.aws
   - id: k8s-1.19-irsa
     manifest: aws-load-balancer-controller.addons.k8s.io/k8s-1.19-irsa.yaml
-    manifestHash: a1f3a5ae2262e8cf7788150385812bc45825cc74f45fccc69f4a0e6e3e34b162
+    manifestHash: 1675d6772c4df1cd2a247b5a4b9aeeb1a7b7f80b284cdd2afa393b36d6265c2f
     name: aws-load-balancer-controller.addons.k8s.io
     needsPKI: true
     prune:
