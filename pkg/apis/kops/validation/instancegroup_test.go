@@ -1889,6 +1889,35 @@ func TestValidateInstanceGroupKubeletPackages(t *testing.T) {
 	}
 }
 
+func TestValidateInstanceGroupKubeletKubeAPIBurst(t *testing.T) {
+	grid := []struct {
+		Description    string
+		KubeAPIBurst   *int32
+		ExpectedErrors []string
+	}{
+		{Description: "unset", KubeAPIBurst: nil, ExpectedErrors: []string{}},
+		{Description: "zero", KubeAPIBurst: new(int32(0)), ExpectedErrors: []string{}},
+		{Description: "positive", KubeAPIBurst: new(int32(1000)), ExpectedErrors: []string{}},
+		{Description: "negative", KubeAPIBurst: new(int32(-1)), ExpectedErrors: []string{"Invalid value::spec.kubelet.kubeAPIBurst"}},
+	}
+
+	for _, g := range grid {
+		ig := &kops.InstanceGroup{
+			ObjectMeta: v1.ObjectMeta{
+				Name: "nodes",
+			},
+			Spec: kops.InstanceGroupSpec{
+				Role: kops.InstanceGroupRoleNode,
+				Kubelet: &kops.KubeletConfigSpec{
+					KubeAPIBurst: g.KubeAPIBurst,
+				},
+			},
+		}
+		errs := ValidateInstanceGroup(ig, nil, false)
+		testErrors(t, g.Description, errs, g.ExpectedErrors)
+	}
+}
+
 func TestCrossValidateGCEAdditionalUserData(t *testing.T) {
 	grid := []struct {
 		Description      string
