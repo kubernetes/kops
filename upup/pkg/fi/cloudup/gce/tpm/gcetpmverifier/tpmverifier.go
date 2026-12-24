@@ -45,6 +45,7 @@ import (
 	"k8s.io/kops/upup/pkg/fi/cloudup/gce"
 	"k8s.io/kops/upup/pkg/fi/cloudup/gce/gcemetadata"
 	gcetpm "k8s.io/kops/upup/pkg/fi/cloudup/gce/tpm"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 type tpmVerifier struct {
@@ -53,10 +54,12 @@ type tpmVerifier struct {
 	computeClient *compute.Service
 
 	capiManager *capimanager.Manager
+
+	karpenterVerifier *gce.KarpenterVerifier
 }
 
 // NewTPMVerifier constructs a new TPM verifier for GCE.
-func NewTPMVerifier(opt *gcetpm.TPMVerifierOptions, capiManager *capimanager.Manager) (bootstrap.Verifier, error) {
+func NewTPMVerifier(opt *gcetpm.TPMVerifierOptions, capiManager *capimanager.Manager, kubeReader client.Reader) (bootstrap.Verifier, error) {
 	ctx := context.Background()
 
 	computeClient, err := compute.NewService(ctx)
@@ -65,9 +68,10 @@ func NewTPMVerifier(opt *gcetpm.TPMVerifierOptions, capiManager *capimanager.Man
 	}
 
 	return &tpmVerifier{
-		opt:           *opt,
-		computeClient: computeClient,
-		capiManager:   capiManager,
+		opt:               *opt,
+		computeClient:     computeClient,
+		capiManager:       capiManager,
+		karpenterVerifier: gce.NewKarpenterVerifier(kubeReader, computeClient, opt.ProjectID, opt.ClusterName),
 	}, nil
 }
 
@@ -174,9 +178,15 @@ func (v *tpmVerifier) VerifyToken(ctx context.Context, rawRequest *http.Request,
 
 	instanceGroupName := ""
 	if capiMachine == nil {
-		// Read the cluster name and instance group name from the MIG's instance template, which
-		// requires GCE API access to change, rather than from the untrusted instance metadata.
-		instanceTemplate, err := gce.GetInstanceTemplateForMIGMember(ctx, v.computeClient, v.opt.ProjectID, instance)
+		// Read the cluster name and instance group name from the authoritative instance template
+		// (resolved via the owning MIG or, for direct Karpenter VMs, via the NodeClaim's
+		// GCENodeClass), rather than from untrusted instance metadata.
+		var instanceTemplate *compute.InstanceTemplate
+		if gce.GetMetadataValue(instance.Metadata, "created-by") == "" && v.karpenterVerifier != nil {
+			instanceTemplate, err = v.karpenterVerifier.GetInstanceTemplateForNode(ctx, instance, true)
+		} else {
+			instanceTemplate, err = gce.GetInstanceTemplateForMIGMember(ctx, v.computeClient, v.opt.ProjectID, instance)
+		}
 		if err != nil {
 			return nil, err
 		}

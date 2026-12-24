@@ -354,6 +354,14 @@ func TestCrossValidateKarpenterInstanceGroup(t *testing.T) {
 			Karpenter: &kops.KarpenterConfig{Enabled: true},
 		},
 	}
+	hetznerCluster := &kops.Cluster{
+		Spec: kops.ClusterSpec{
+			CloudProvider: kops.CloudProviderSpec{
+				Hetzner: &kops.HetznerSpec{},
+			},
+			Karpenter: &kops.KarpenterConfig{Enabled: true},
+		},
+	}
 
 	grid := []struct {
 		desc     string
@@ -387,8 +395,14 @@ func TestCrossValidateKarpenterInstanceGroup(t *testing.T) {
 			image:   "ubuntu/images/hvm-ssd/ubuntu-noble-24.04-amd64-server-*",
 		},
 		{
-			desc:     "not aws",
-			cluster:  gceCluster,
+			desc:    "gce",
+			cluster: gceCluster,
+			role:    kops.InstanceGroupRoleNode,
+			image:   "ubuntu-os-cloud/ubuntu-2604-resolute-amd64-v20261222",
+		},
+		{
+			desc:     "not aws or gce",
+			cluster:  hetznerCluster,
 			role:     kops.InstanceGroupRoleNode,
 			image:    "ami-0123456789abcdef0",
 			expected: []string{"Forbidden::spec.manager"},

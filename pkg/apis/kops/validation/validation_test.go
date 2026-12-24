@@ -834,24 +834,32 @@ func Test_Validate_Karpenter_CloudProvider(t *testing.T) {
 			CloudProvider: kops.CloudProviderSpec{AWS: &kops.AWSSpec{}},
 		},
 		{
+			CloudProvider: kops.CloudProviderSpec{GCE: &kops.GCESpec{}},
+		},
+		{
 			CloudProvider:  kops.CloudProviderSpec{Hetzner: &kops.HetznerSpec{}},
 			ExpectedErrors: []string{"Forbidden::spec.karpenter.enabled"},
 		},
 	}
 	for _, g := range grid {
+		networking := kops.NetworkingSpec{
+			NetworkCIDR:           "10.10.0.0/16",
+			NonMasqueradeCIDR:     "100.64.0.0/10",
+			PodCIDR:               "100.96.0.0/11",
+			ServiceClusterIPRange: "100.64.0.0/13",
+			Subnets: []kops.ClusterSubnetSpec{
+				{Name: "subnet1", Type: kops.SubnetTypePublic, CIDR: "10.10.10.0/24"},
+			},
+		}
+		if g.CloudProvider.GCE != nil {
+			networking.NetworkCIDR = ""
+			networking.Subnets[0].Region = "us-test1"
+		}
 		clusterSpec := &kops.ClusterSpec{
 			KubernetesVersion: "1.35.0",
 			CloudProvider:     g.CloudProvider,
 			Karpenter:         &kops.KarpenterConfig{Enabled: true},
-			Networking: kops.NetworkingSpec{
-				NetworkCIDR:           "10.10.0.0/16",
-				NonMasqueradeCIDR:     "100.64.0.0/10",
-				PodCIDR:               "100.96.0.0/11",
-				ServiceClusterIPRange: "100.64.0.0/13",
-				Subnets: []kops.ClusterSubnetSpec{
-					{Name: "subnet1", Type: kops.SubnetTypePublic, CIDR: "10.10.10.0/24"},
-				},
-			},
+			Networking:        networking,
 			EtcdClusters: []kops.EtcdClusterSpec{
 				{
 					Name: "main",

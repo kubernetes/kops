@@ -34,6 +34,7 @@ import (
 	"k8s.io/kops/pkg/nodeidentity/clusterapi/capimanager"
 	"k8s.io/kops/pkg/nodelabels"
 	"k8s.io/kops/upup/pkg/fi/cloudup/gce"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // MetadataKeyInstanceGroupName is the key for the metadata that specifies the instance group name
@@ -56,10 +57,13 @@ type nodeIdentifier struct {
 
 	// capiManager contains our CAPI support, if CAPI support is enabled
 	capiManager *capimanager.Manager
+
+	// karpenterVerifier resolves the authoritative instance template for direct Karpenter VMs
+	karpenterVerifier *gce.KarpenterVerifier
 }
 
 // New creates and returns a nodeidentity.Identifier for Nodes running on GCE
-func New(clusterName string, capiManager *capimanager.Manager) (nodeidentity.Identifier, error) {
+func New(clusterName string, capiManager *capimanager.Manager, kubeReader client.Reader) (nodeidentity.Identifier, error) {
 	ctx := context.Background()
 
 	computeService, err := compute.NewService(ctx)
@@ -84,10 +88,11 @@ func New(clusterName string, capiManager *capimanager.Manager) (nodeidentity.Ide
 	}
 
 	return &nodeIdentifier{
-		computeService: computeService,
-		project:        project,
-		clusterName:    clusterName,
-		capiManager:    capiManager,
+		computeService:    computeService,
+		project:           project,
+		clusterName:       clusterName,
+		capiManager:       capiManager,
+		karpenterVerifier: gce.NewKarpenterVerifier(kubeReader, computeService, project, clusterName),
 	}, nil
 }
 
@@ -144,7 +149,12 @@ func (i *nodeIdentifier) IdentifyNode(ctx context.Context, node *corev1.Node) (*
 
 	var igName string
 	if capiMachine == nil {
-		instanceTemplate, err := gce.GetInstanceTemplateForMIGMember(ctx, i.computeService, i.project, instance)
+		var instanceTemplate *compute.InstanceTemplate
+		if gce.GetMetadataValue(instance.Metadata, "created-by") == "" && i.karpenterVerifier != nil {
+			instanceTemplate, err = i.karpenterVerifier.GetInstanceTemplateForNode(ctx, instance, false)
+		} else {
+			instanceTemplate, err = gce.GetInstanceTemplateForMIGMember(ctx, i.computeService, i.project, instance)
+		}
 		if err != nil {
 			return nil, err
 		}

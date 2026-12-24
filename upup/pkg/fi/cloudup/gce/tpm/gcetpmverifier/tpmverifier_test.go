@@ -40,6 +40,7 @@ import (
 	"k8s.io/kops/pkg/bootstrap"
 	"k8s.io/kops/pkg/nodeidentity/clusterapi/capimanager"
 	nodeidentitygce "k8s.io/kops/pkg/nodeidentity/gce"
+	"k8s.io/kops/upup/pkg/fi/cloudup/gce"
 	"k8s.io/kops/upup/pkg/fi/cloudup/gce/gcemetadata"
 	gcetpm "k8s.io/kops/upup/pkg/fi/cloudup/gce/tpm"
 	"k8s.io/utils/ptr"
@@ -436,6 +437,138 @@ func TestVerifyTokenCAPI(t *testing.T) {
 			}
 			if result.InstanceGroupName != "" {
 				t.Errorf("expected empty InstanceGroupName, got %q", result.InstanceGroupName)
+			}
+		})
+	}
+}
+
+type fakeKarpenterReader struct {
+	claims  []unstructured.Unstructured
+	classes map[string]unstructured.Unstructured
+}
+
+func (f *fakeKarpenterReader) Get(_ context.Context, key client.ObjectKey, obj client.Object, _ ...client.GetOption) error {
+	u, ok := obj.(*unstructured.Unstructured)
+	if !ok {
+		return fmt.Errorf("unexpected object type %T", obj)
+	}
+	switch u.GetKind() {
+	case "NodeClaim":
+		for i := range f.claims {
+			if f.claims[i].GetName() == key.Name {
+				u.Object = f.claims[i].DeepCopy().Object
+				return nil
+			}
+		}
+		return fmt.Errorf("NodeClaim %q not found", key.Name)
+	case "GCENodeClass":
+		c, exists := f.classes[key.Name]
+		if !exists {
+			return fmt.Errorf("GCENodeClass %q not found", key.Name)
+		}
+		u.Object = c.DeepCopy().Object
+		return nil
+	default:
+		return fmt.Errorf("unexpected kind %q", u.GetKind())
+	}
+}
+
+func (f *fakeKarpenterReader) List(_ context.Context, list client.ObjectList, _ ...client.ListOption) error {
+	ul, ok := list.(*unstructured.UnstructuredList)
+	if !ok {
+		return fmt.Errorf("unexpected list type %T", list)
+	}
+	ul.Items = make([]unstructured.Unstructured, len(f.claims))
+	for i := range f.claims {
+		ul.Items[i] = *f.claims[i].DeepCopy()
+	}
+	return nil
+}
+
+func TestVerifyTokenKarpenter(t *testing.T) {
+	providerID := fmt.Sprintf("gce://%s/%s/%s", testProject, testZone, testInstance)
+	templateURL := fmt.Sprintf("https://www.googleapis.com/compute/v1/projects/%s/global/instanceTemplates/%s", testProject, testTemplate)
+
+	newClaim := func(deleting bool) unstructured.Unstructured {
+		obj := unstructured.Unstructured{
+			Object: map[string]any{
+				"apiVersion": "karpenter.sh/v1",
+				"kind":       "NodeClaim",
+				"metadata":   map[string]any{"name": "claim-1"},
+				"spec": map[string]any{
+					"nodeClassRef": map[string]any{
+						"group": "karpenter.kops.k8s.io",
+						"kind":  "GCENodeClass",
+						"name":  "nodes-us-test1-a",
+					},
+				},
+				"status": map[string]any{"providerID": providerID},
+			},
+		}
+		if deleting {
+			now := metav1.Now()
+			obj.SetDeletionTimestamp(&now)
+			obj.SetFinalizers([]string{"karpenter.sh/termination"})
+		}
+		return obj
+	}
+	newClass := func() unstructured.Unstructured {
+		return unstructured.Unstructured{
+			Object: map[string]any{
+				"apiVersion": "karpenter.kops.k8s.io/v1alpha1",
+				"kind":       "GCENodeClass",
+				"metadata":   map[string]any{"name": "nodes-us-test1-a"},
+				"spec":       map[string]any{"instanceTemplate": templateURL},
+			},
+		}
+	}
+
+	tests := []struct {
+		name          string
+		reader        *fakeKarpenterReader
+		expectedError string
+	}{
+		{
+			name: "active NodeClaim and GCENodeClass verifies direct VM",
+			reader: &fakeKarpenterReader{
+				claims:  []unstructured.Unstructured{newClaim(false)},
+				classes: map[string]unstructured.Unstructured{"nodes-us-test1-a": newClass()},
+			},
+		},
+		{
+			name: "missing NodeClaim is rejected",
+			reader: &fakeKarpenterReader{
+				classes: map[string]unstructured.Unstructured{"nodes-us-test1-a": newClass()},
+			},
+			expectedError: "no Karpenter NodeClaim found",
+		},
+		{
+			name: "deleting NodeClaim is rejected during bootstrap",
+			reader: &fakeKarpenterReader{
+				claims:  []unstructured.Unstructured{newClaim(true)},
+				classes: map[string]unstructured.Unstructured{"nodes-us-test1-a": newClass()},
+			},
+			expectedError: "is being deleted",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := defaultFakeComputeAPI(t)
+			fake.instance.Metadata.Items = nil
+			fake.instance.Labels = map[string]string{
+				"k8s-io-cluster-name": gce.SafeClusterName(testClusterName),
+			}
+
+			verifier := newTestVerifier(t, fake)
+			verifier.karpenterVerifier = gce.NewKarpenterVerifier(tc.reader, verifier.computeClient, testProject, testClusterName)
+
+			result := runVerify(t, verifier, fake.signingKey, tc.expectedError)
+			if result == nil {
+				return
+			}
+			if result.InstanceGroupName != "nodes" {
+				t.Errorf("expected InstanceGroupName %q, got %q", "nodes", result.InstanceGroupName)
 			}
 		})
 	}

@@ -361,6 +361,12 @@ func (b *AutoscalingGroupModelBuilder) Build(c *fi.CloudupModelBuilderContext) e
 		}
 		c.AddTask(instanceTemplate)
 
+		// Karpenter-managed instance groups launch direct VMs from the InstanceTemplate
+		// via GCENodeClass rather than resizing a Managed Instance Group.
+		if ig.Spec.Manager == kops.InstanceManagerKarpenter {
+			continue
+		}
+
 		instanceCountByZone, err := b.splitToZones(ig)
 		if err != nil {
 			return err

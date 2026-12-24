@@ -310,8 +310,8 @@ func validateClusterSpec(spec *kops.ClusterSpec, c *kops.Cluster, fieldPath *fie
 		}
 	}
 
-	if spec.Karpenter.IsEnabled() && c.GetCloudProvider() != kops.CloudProviderAWS {
-		allErrs = append(allErrs, field.Forbidden(fieldPath.Child("karpenter", "enabled"), "Karpenter is only supported on AWS"))
+	if spec.Karpenter.IsEnabled() && c.GetCloudProvider() != kops.CloudProviderAWS && c.GetCloudProvider() != kops.CloudProviderGCE {
+		allErrs = append(allErrs, field.Forbidden(fieldPath.Child("karpenter", "enabled"), "Karpenter is only supported on AWS and GCE"))
 	}
 
 	if spec.CertManager != nil && fi.ValueOf(spec.CertManager.Enabled) {
