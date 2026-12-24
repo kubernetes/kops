@@ -367,6 +367,7 @@ func dumpDroplet(op *resources.DumpOperation, r *resources.Resource) error {
 		switch img.Distribution {
 		case "Ubuntu":
 			i.SSHUser = "root"
+			i.SSHUserSource = resources.SSHUserProviderDefault
 		default:
 			klog.Warningf("unrecognized droplet image distribution: %v", img.Distribution)
 		}
