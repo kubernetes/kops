@@ -203,7 +203,9 @@ spec:
     shutdownGracePeriodCriticalPods: 0s
   masterPublicName: api.many-addons.example.com
   metricsServer:
+    cpuRequest: 25m
     enabled: true
+    memoryRequest: 50Mi
   networkCIDR: 172.20.0.0/16
   networking:
     amazonvpc: {}
