@@ -17,6 +17,7 @@ limitations under the License.
 package scalewaymetadata
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -26,17 +27,28 @@ import (
 )
 
 func getScalewayProfile() (*scw.Profile, error) {
-	scwProfileName := os.Getenv("SCW_PROFILE")
-	if scwProfileName == "" {
-		return nil, nil
-	}
+	profileName := os.Getenv(scw.ScwActiveProfileEnv)
+
 	config, err := scw.LoadConfig()
 	if err != nil {
+		var notFound *scw.ConfigFileNotFoundError
+		if profileName == "" && errors.As(err, &notFound) {
+			return nil, nil
+		}
 		return nil, fmt.Errorf("loading Scaleway config file: %w", err)
 	}
-	profile, ok := config.Profiles[scwProfileName]
-	if !ok {
-		return nil, fmt.Errorf("could not find Scaleway profile %q", scwProfileName)
+
+	// The v1 SDK looked up profiles.<name> even for "default". The v2 SDK treats
+	// "default" as the root profile, so keep reading the legacy entry when present.
+	if profileName == scw.DefaultProfileName {
+		if legacy, ok := config.Profiles[scw.DefaultProfileName]; ok {
+			return scw.MergeProfiles(&config.Profile, legacy), nil
+		}
+	}
+
+	profile, err := config.GetActiveProfile()
+	if err != nil {
+		return nil, fmt.Errorf("could not find Scaleway profile %q: %w", profileName, err)
 	}
 	return profile, nil
 }
@@ -56,41 +68,26 @@ func checkCredentials(accessKey, secretKey, projectID string) []error {
 }
 
 func CreateValidScalewayProfile() (*scw.Profile, error) {
-	var profile scw.Profile
-
 	// If the profile is REDACTED, we're running integration tests so no need to return any credentials
-	if profileName := os.Getenv("SCW_PROFILE"); profileName == "REDACTED" {
-		return &profile, nil
+	if profileName := os.Getenv(scw.ScwActiveProfileEnv); profileName == "REDACTED" {
+		return &scw.Profile{}, nil
 	}
 
-	// We load the credentials form the profile first
-	profileFromScwConfig, err := getScalewayProfile()
+	profileFromConfig, err := getScalewayProfile()
 	if err != nil {
 		return nil, err
 	}
-	// We load the credentials from the environment second
-	var profileFromEnv scw.Profile
-	if accessKey := os.Getenv("SCW_ACCESS_KEY"); accessKey != "" {
-		profileFromEnv.AccessKey = &accessKey
-	}
-	if secretKey := os.Getenv("SCW_SECRET_KEY"); secretKey != "" {
-		profileFromEnv.SecretKey = &secretKey
-	}
-	if projectID := os.Getenv("SCW_DEFAULT_PROJECT_ID"); projectID != "" {
-		profileFromEnv.DefaultProjectID = &projectID
+	if profileFromConfig == nil {
+		profileFromConfig = &scw.Profile{}
 	}
 
-	// We merge the profiles: the environment will override the values from the profile
-	if profileFromScwConfig == nil {
-		profile = profileFromEnv
-	} else {
-		profile = *scw.MergeProfiles(profileFromScwConfig, &profileFromEnv)
-	}
+	// Environment variables override values from the config file.
+	profile := scw.MergeProfiles(profileFromConfig, scw.LoadEnvProfile())
 
 	// We check that the profile has an access key, a secret key and a default project ID
 	if errList := checkCredentials(fi.ValueOf(profile.AccessKey), fi.ValueOf(profile.SecretKey), fi.ValueOf(profile.DefaultProjectID)); errList != nil {
 		errMsg := k8serrors.NewAggregate(errList).Error()
-		if scwProfileName := os.Getenv("SCW_PROFILE"); scwProfileName != "" {
+		if scwProfileName := os.Getenv(scw.ScwActiveProfileEnv); scwProfileName != "" {
 			errMsg += fmt.Sprintf(" in profile %q", scwProfileName)
 		} else {
 			errMsg += " in a Scaleway profile or as an environment variable"
@@ -98,5 +95,5 @@ func CreateValidScalewayProfile() (*scw.Profile, error) {
 		return nil, fmt.Errorf("%s", errMsg)
 	}
 
-	return &profile, nil
+	return profile, nil
 }
