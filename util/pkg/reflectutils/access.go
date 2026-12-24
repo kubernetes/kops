@@ -231,23 +231,33 @@ func setType(v reflect.Value, newValue string) error {
 		}
 
 	case "uint64", "uint32", "uint16", "uint":
-		v, err := strconv.Atoi(newValue)
-		if err != nil {
-			return fmt.Errorf("cannot interpret %q value as unsigned integer", newValue)
-		}
-
 		switch t {
 		case "uint":
-			newV = reflect.ValueOf(v)
+			v, err := strconv.ParseUint(newValue, 10, 0)
+			if err != nil {
+				return fmt.Errorf("cannot interpret %q value as unsigned integer", newValue)
+			}
+			newV = reflect.ValueOf(uint(v))
 		case "uint16":
+			v, err := strconv.ParseUint(newValue, 10, 16)
+			if err != nil {
+				return fmt.Errorf("cannot interpret %q value as uint16", newValue)
+			}
 			v16 := uint16(v)
 			newV = reflect.ValueOf(v16)
 		case "uint32":
+			v, err := strconv.ParseUint(newValue, 10, 32)
+			if err != nil {
+				return fmt.Errorf("cannot interpret %q value as uint32", newValue)
+			}
 			v32 := uint32(v)
 			newV = reflect.ValueOf(v32)
 		case "uint64":
-			v64 := uint64(v)
-			newV = reflect.ValueOf(v64)
+			v, err := strconv.ParseUint(newValue, 10, 64)
+			if err != nil {
+				return fmt.Errorf("cannot interpret %q value as uint64", newValue)
+			}
+			newV = reflect.ValueOf(v)
 		default:
 			panic("missing case in uint switch")
 		}
