@@ -153,6 +153,15 @@ func BuildKubernetesFileAssets(ig model.InstanceGroup, assetBuilder *assets.Asse
 					kubernetesAssets[arch] = append(kubernetesAssets[arch], assets.BuildMirroredAsset(crictlAsset))
 				}
 			}
+			if ig.HasKata() {
+				kataAsset, err := wellknownassets.FindKataAsset(ig, assetBuilder, arch)
+				if err != nil {
+					return nil, err
+				}
+				if kataAsset != nil {
+					kubernetesAssets[arch] = append(kubernetesAssets[arch], assets.BuildMirroredAsset(kataAsset))
+				}
+			}
 		}
 	}
 

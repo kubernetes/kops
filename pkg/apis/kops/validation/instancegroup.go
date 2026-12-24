@@ -97,6 +97,10 @@ func ValidateInstanceGroup(g *kops.InstanceGroup, cloud fi.Cloud, strict bool) f
 		allErrs = append(allErrs, field.Forbidden(field.NewPath("spec", "containerd", "gvisor"), "gVisor can only be enabled on instance groups with role Node"))
 	}
 
+	if g.Spec.Containerd != nil && g.Spec.Containerd.Kata != nil && fi.ValueOf(g.Spec.Containerd.Kata.Enabled) && !g.Spec.Role.HasNode() {
+		allErrs = append(allErrs, field.Forbidden(field.NewPath("spec", "containerd", "kata"), "Kata can only be enabled on instance groups with role Node"))
+	}
+
 	if g.Spec.Kubelet != nil {
 		allErrs = append(allErrs, validateClusterDNS(g.Spec.Kubelet.ClusterDNS, field.NewPath("spec", "kubelet", "clusterDNS"))...)
 		if g.Spec.Kubelet.CgroupDriver != "" {

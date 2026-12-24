@@ -637,6 +637,16 @@ func (g *InstanceGroup) HasGVisor() bool {
 		*g.Spec.Containerd.GVisor.Enabled
 }
 
+// HasKata checks if instanceGroup is a worker that has the Kata Containers runtime enabled.
+// Kata is only valid on workers; ValidateInstanceGroup rejects it on other roles.
+func (g *InstanceGroup) HasKata() bool {
+	return g.Spec.Role.HasNode() &&
+		g.Spec.Containerd != nil &&
+		g.Spec.Containerd.Kata != nil &&
+		g.Spec.Containerd.Kata.Enabled != nil &&
+		*g.Spec.Containerd.Kata.Enabled
+}
+
 // IsBastion checks if instanceGroup is a bastion
 func (g *InstanceGroup) IsBastion() bool {
 	switch {

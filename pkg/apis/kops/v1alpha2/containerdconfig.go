@@ -52,6 +52,8 @@ type ContainerdConfig struct {
 	NvidiaGPU *NvidiaGPUConfig `json:"nvidiaGPU,omitempty"`
 	// GVisor configures the gVisor (runsc) sandboxed runtime.
 	GVisor *GVisorConfig `json:"gvisor,omitempty"`
+	// Kata configures the Kata Containers microVM runtime.
+	Kata *KataConfig `json:"kata,omitempty"`
 	// Runc configures the runc runtime.
 	Runc *Runc `json:"runc,omitempty"`
 	// SelinuxEnabled enables SELinux support
@@ -114,4 +116,20 @@ type GVisorConfig struct {
 	// Platform is the gVisor execution platform: "systrap" (default, works
 	// everywhere including VMs) or "kvm" (bare-metal with KVM support).
 	Platform string `json:"platform,omitempty"`
+}
+
+// KataConfig configures the Kata Containers microVM runtime.
+// When enabled, kOps installs the Kata Containers static release into /opt/kata,
+// registers the "kata" runtime handler in containerd, and deploys a Kubernetes
+// RuntimeClass named "kata".
+type KataConfig struct {
+	// Enabled determines if kOps will install the Kata Containers runtime.
+	Enabled *bool `json:"enabled,omitempty"`
+	// Version is the Kata Containers static release version to install (default "4.4.0").
+	Version *string `json:"version,omitempty"`
+	// Packages overrides the URL and hash for the Kata Containers static release archive.
+	Packages *PackagesConfig `json:"packages,omitempty"`
+	// Hypervisor selects the hypervisor used by Kata Containers: "clh" (default,
+	// Cloud Hypervisor) or "qemu".
+	Hypervisor string `json:"hypervisor,omitempty"`
 }
