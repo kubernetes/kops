@@ -90,7 +90,7 @@ spec:
   maxSize: 3
   minSize: 2
   role: Node
-  rootVolumeSize: 48
+  rootVolumeSize: 100
   subnets:
   - us-east-2a
   - us-east-2b
