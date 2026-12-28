@@ -91,6 +91,9 @@ spec:
   minSize: 2
   role: Node
   rootVolumeSize: 100
+  # A rebalance terminates a node that already has the NVIDIA driver installed.
+  suspendProcesses:
+  - AZRebalance
   subnets:
   - us-east-2a
   - us-east-2b
@@ -158,8 +161,9 @@ rm -f prometheus-adapter-values.yaml
 # Manages the full NVIDIA stack: kernel driver, container toolkit, device plugin, DCGM exporter.
 # The driver is installed into /run/nvidia/driver on each node.
 # DCGM exporter is enabled with ServiceMonitor for Prometheus integration.
+# The driver install takes up to 5 minutes per node, and GPU nodes can join late.
 echo "Installing NVIDIA GPU Operator with DCGM exporter..."
-helm upgrade -i nvidia-gpu-operator --wait \
+helm upgrade -i nvidia-gpu-operator --wait --timeout 20m \
   -n gpu-operator --create-namespace \
   nvidia/gpu-operator \
   --version=v25.10.1 \

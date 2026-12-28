@@ -27,6 +27,9 @@ metadata:
 spec:
   # replicas is set dynamically by the test via kubectl scale
   replicas: 1
+  # Outlasts the test's 20 minute scale-up wait and 10 minute rollout wait,
+  # so that kubectl rollout status does not fail before the new node is usable.
+  progressDeadlineSeconds: 2400
   selector:
     matchLabels:
       app: cluster-autoscaling-workload
