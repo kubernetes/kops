@@ -28,7 +28,7 @@ source "${REPO_ROOT}"/tests/e2e/scenarios/lib/common.sh
 
 # AI Conformance requirements:
 # - Kubernetes 1.35
-# - NVIDIA L4 Instances (g6.xlarge on AWS)
+# - NVIDIA GPU Instances (g6.xlarge on AWS, with g4dn.xlarge and g7.2xlarge as fallbacks)
 # - Gateway API
 # - Gang Scheduling (Kueue)
 # - Robust Controller (KubeRay)
@@ -89,6 +89,13 @@ spec:
   machineType: g6.xlarge
   maxSize: 3
   minSize: 2
+  # g6.xlarge capacity is often short, so fall back to other single-GPU types in order.
+  mixedInstancesPolicy:
+    instances:
+    - g6.xlarge
+    - g4dn.xlarge
+    - g7.2xlarge
+    onDemandAllocationStrategy: prioritized
   role: Node
   rootVolumeSize: 100
   # A rebalance terminates a node that already has the NVIDIA driver installed.
