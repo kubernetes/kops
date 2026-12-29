@@ -59,6 +59,9 @@ type NewClusterOptions struct {
 	// ClusterName is the name of the cluster to initialize.
 	ClusterName string
 
+	// Profile selects a preset defaults profile (e.g. "production").
+	Profile string
+
 	// Authorization is the authorization mode to use. The options are "RBAC" (default) and "AlwaysAllow".
 	Authorization string
 	// Channel is a channel location for initializing the cluster. It defaults to "stable".
@@ -218,6 +221,9 @@ func NewCluster(opt *NewClusterOptions, clientset simple.Clientset) (*NewCluster
 
 	if opt.ClusterName == "" {
 		return nil, fmt.Errorf("name is required")
+	}
+	if err := ApplyProfileOptions(opt); err != nil {
+		return nil, err
 	}
 
 	// Several machine types are stored in spec.mixedInstancesPolicy.instances, where an empty one is invalid.
@@ -677,6 +683,9 @@ func NewCluster(opt *NewClusterOptions, clientset simple.Clientset) (*NewCluster
 		ig.AddInstanceGroupNodeLabel()
 	}
 
+	if err := ApplyProfileClusterSpec(opt.Profile, cluster); err != nil {
+		return nil, err
+	}
 	result := NewClusterResult{
 		Cluster:        cluster,
 		InstanceGroups: instanceGroups,
