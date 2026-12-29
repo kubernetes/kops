@@ -122,9 +122,23 @@ func NewServer(vfsContext *vfs.VFSContext, opt *config.Options, verifier bootstr
 	}
 	s.challengeClient = challengeClient
 
+	for _, ep := range opt.Server.RegionalEndpoints {
+		healthy := true
+		if ep.Healthy != nil {
+			healthy = *ep.Healthy
+		}
+		s.regionalEndpoints = append(s.regionalEndpoints, RegionalEndpoint{
+			Region:   ep.Region,
+			Address:  ep.Address,
+			Priority: ep.Priority,
+			Healthy:  healthy,
+		})
+	}
+
 	r := http.NewServeMux()
 	r.Handle("/healthz", http.HandlerFunc(healthCheck))
 	r.Handle("/bootstrap", http.HandlerFunc(s.bootstrap))
+	r.Handle("/bootstrap/endpoint", http.HandlerFunc(s.bootstrapEndpoint))
 	server.Handler = recovery(r)
 
 	return s, nil
@@ -133,6 +147,17 @@ func NewServer(vfsContext *vfs.VFSContext, opt *config.Options, verifier bootstr
 // ResolvePreferredEndpoint returns the best healthy bootstrap endpoint for localRegion.
 func (s *Server) ResolvePreferredEndpoint(localRegion string) (RegionalEndpoint, error) {
 	return ResolveBootstrapEndpoint(localRegion, s.regionalEndpoints)
+}
+
+func (s *Server) bootstrapEndpoint(w http.ResponseWriter, req *http.Request) {
+	region := req.URL.Query().Get("region")
+	ep, err := s.ResolvePreferredEndpoint(region)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(ep)
 }
 
 func (s *Server) GetClientset() simple.Clientset {

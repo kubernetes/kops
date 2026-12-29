@@ -25,6 +25,7 @@ import (
 
 	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	_ "k8s.io/client-go/plugin/pkg/client/auth/gcp"
 	"k8s.io/client-go/rest"
@@ -256,8 +257,43 @@ func main() {
 			Interval: 60 * time.Second,
 			DryRun:   true,
 			Detect: func(ctx context.Context) ([]pkgcontrollers.DriftItem, error) {
-				_, err := clientset.GetCluster(ctx, opt.ClusterName)
-				return nil, err
+				cluster, err := clientset.GetCluster(ctx, opt.ClusterName)
+				if err != nil {
+					return nil, err
+				}
+				igs, err := clientset.InstanceGroupsFor(cluster).List(ctx, metav1.ListOptions{})
+				if err != nil {
+					return nil, err
+				}
+				var nodes corev1.NodeList
+				if err := mgr.GetClient().List(ctx, &nodes); err != nil {
+					return nil, err
+				}
+				counts := make(map[string]int32, len(igs.Items))
+				for i := range nodes.Items {
+					if ig := nodes.Items[i].Labels["kops.k8s.io/instancegroup"]; ig != "" {
+						counts[ig]++
+					}
+				}
+				var drift []pkgcontrollers.DriftItem
+				for i := range igs.Items {
+					ig := &igs.Items[i]
+					if ig.Spec.MinSize == nil {
+						continue
+					}
+					obs := counts[ig.Name]
+					if obs < *ig.Spec.MinSize {
+						item := pkgcontrollers.DriftItem{
+							Resource: "InstanceGroup/" + ig.Name,
+							Field:    "spec.minSize",
+							Desired:  fmt.Sprintf("%d", *ig.Spec.MinSize),
+							Observed: fmt.Sprintf("%d", obs),
+						}
+						klog.Warningf("ClusterReconciler drift: %s %s desired=%s observed=%s", item.Resource, item.Field, item.Desired, item.Observed)
+						drift = append(drift, item)
+					}
+				}
+				return drift, nil
 			},
 		})
 	}

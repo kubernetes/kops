@@ -80,6 +80,15 @@ type ServerOptions struct {
 	SigningCAs []string `json:"signingCAs"`
 	// CertNames is the list of active certificate names.
 	CertNames []string `json:"certNames"`
+	// RegionalEndpoints lists multi-region kops-controller bootstrap endpoints for regional failover.
+	RegionalEndpoints []RegionalEndpointOptions `json:"regionalEndpoints,omitempty"`
+}
+
+type RegionalEndpointOptions struct {
+	Region   string `json:"region"`
+	Address  string `json:"address"`
+	Priority int    `json:"priority,omitempty"`
+	Healthy  *bool  `json:"healthy,omitempty"`
 }
 
 type ServerProviderOptions struct {
