@@ -159,6 +159,40 @@ func DetectInstanceGroupMinSizeDrift(igs []kops.InstanceGroup, nodes []corev1.No
 	return drift
 }
 
+// DetectUnhealthyNodes returns DriftItems for corev1.Nodes whose NodeReady
+// condition has been False or Unknown for at least gracePeriod.
+func DetectUnhealthyNodes(nodes []corev1.Node, gracePeriod time.Duration, now time.Time) []DriftItem {
+	if gracePeriod <= 0 {
+		gracePeriod = 5 * time.Minute
+	}
+	var drift []DriftItem
+	for i := range nodes {
+		n := &nodes[i]
+		for _, cond := range n.Status.Conditions {
+			if cond.Type != corev1.NodeReady {
+				continue
+			}
+			if cond.Status != corev1.ConditionTrue && !cond.LastTransitionTime.IsZero() && now.Sub(cond.LastTransitionTime.Time) >= gracePeriod {
+				drift = append(drift, DriftItem{
+					Resource: "Node/" + n.Name,
+					Field:    "status.conditions[Ready]",
+					Desired:  string(corev1.ConditionTrue),
+					Observed: string(cond.Status),
+				})
+			}
+		}
+	}
+	return drift
+}
+
+// CapDriftItems limits remediation blast radius to at most maxItems per cycle.
+func CapDriftItems(items []DriftItem, maxItems int) []DriftItem {
+	if maxItems <= 0 || len(items) <= maxItems {
+		return items
+	}
+	return items[:maxItems]
+}
+
 // Start implements controller-runtime's manager.Runnable loop.
 func (r *ClusterReconciler) Start(ctx context.Context) error {
 	for {

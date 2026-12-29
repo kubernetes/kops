@@ -253,9 +253,20 @@ func main() {
 		}
 		clientset = srv.GetClientset()
 		mgr.Add(srv)
+		autoRepairEnabled := opt.AutoRepair != nil && opt.AutoRepair.Enabled
+		gracePeriod := 5 * time.Minute
+		maxRepairs := 2
+		if opt.AutoRepair != nil {
+			if opt.AutoRepair.NotReadyGraceSec > 0 {
+				gracePeriod = time.Duration(opt.AutoRepair.NotReadyGraceSec) * time.Second
+			}
+			if opt.AutoRepair.MaxRepairsPerCycle > 0 {
+				maxRepairs = opt.AutoRepair.MaxRepairsPerCycle
+			}
+		}
 		mgr.Add(&pkgcontrollers.ClusterReconciler{
 			Interval: 60 * time.Second,
-			DryRun:   true,
+			DryRun:   !autoRepairEnabled,
 			Detect: func(ctx context.Context) ([]pkgcontrollers.DriftItem, error) {
 				cluster, err := clientset.GetCluster(ctx, opt.ClusterName)
 				if err != nil {
@@ -270,12 +281,57 @@ func main() {
 					return nil, err
 				}
 				drift := pkgcontrollers.DetectInstanceGroupMinSizeDrift(igs.Items, nodes.Items)
+				drift = append(drift, pkgcontrollers.DetectUnhealthyNodes(nodes.Items, gracePeriod, time.Now())...)
 				for _, item := range drift {
 					klog.Warningf("ClusterReconciler drift: %s %s desired=%s observed=%s", item.Resource, item.Field, item.Desired, item.Observed)
 				}
 				return drift, nil
 			},
+			Remediate: func(ctx context.Context, items []pkgcontrollers.DriftItem) error {
+				for _, item := range pkgcontrollers.CapDriftItems(items, maxRepairs) {
+					if len(item.Resource) <= len("Node/") || item.Resource[:5] != "Node/" {
+						continue
+					}
+					nodeName := item.Resource[5:]
+					var node corev1.Node
+					if err := mgr.GetClient().Get(ctx, client.ObjectKey{Name: nodeName}, &node); err != nil {
+						continue
+					}
+					node.Spec.Unschedulable = true
+					if node.Annotations == nil {
+						node.Annotations = map[string]string{}
+					}
+					node.Annotations["kops.k8s.io/auto-repair-requested"] = time.Now().UTC().Format(time.RFC3339)
+					if err := mgr.GetClient().Update(ctx, &node); err != nil {
+						return err
+					}
+					klog.Infof("ClusterReconciler cordoned unhealthy node %q for auto-repair", nodeName)
+				}
+				return nil
+			},
 		})
+		if opt.ControlPlaneAutoscaler != nil {
+			cp := opt.ControlPlaneAutoscaler
+			mgr.Add(&pkgcontrollers.ControlPlaneAutoscaler{
+				Interval:          60 * time.Second,
+				MinReplicas:       cp.MinReplicas,
+				MaxReplicas:       cp.MaxReplicas,
+				NodesPerReplica:   cp.NodesPerReplica,
+				ScaleDownCooldown: time.Duration(cp.ScaleDownCooldownS) * time.Second,
+				DryRun:            !cp.Enabled,
+				ObserveNodes: func(ctx context.Context) (int, error) {
+					var nodes corev1.NodeList
+					if err := mgr.GetClient().List(ctx, &nodes); err != nil {
+						return 0, err
+					}
+					return len(nodes.Items), nil
+				},
+				ApplyScale: func(_ context.Context, desired int) error {
+					klog.Infof("ControlPlaneAutoscaler target apiserver replicas=%d", desired)
+					return nil
+				},
+			})
+		}
 	}
 
 	if opt.EnableCloudIPAM {

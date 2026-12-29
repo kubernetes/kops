@@ -41,6 +41,26 @@ type Options struct {
 
 	// CAPI configures Cluster API (CAPI) support.
 	CAPI *CAPIOptions `json:"capi,omitempty"`
+
+	// AutoRepair configures active node auto-repair in ClusterReconciler.
+	AutoRepair *AutoRepairOptions `json:"autoRepair,omitempty"`
+
+	// ControlPlaneAutoscaler configures live node-count-driven control-plane replica sizing.
+	ControlPlaneAutoscaler *ControlPlaneAutoscalerOptions `json:"controlPlaneAutoscaler,omitempty"`
+}
+
+type AutoRepairOptions struct {
+	Enabled             bool `json:"enabled,omitempty"`
+	NotReadyGraceSec    int  `json:"notReadyGraceSec,omitempty"`
+	MaxRepairsPerCycle  int  `json:"maxRepairsPerCycle,omitempty"`
+}
+
+type ControlPlaneAutoscalerOptions struct {
+	Enabled             bool `json:"enabled,omitempty"`
+	MinReplicas         int  `json:"minReplicas,omitempty"`
+	MaxReplicas         int  `json:"maxReplicas,omitempty"`
+	NodesPerReplica     int  `json:"nodesPerReplica,omitempty"`
+	ScaleDownCooldownS  int  `json:"scaleDownCooldownSec,omitempty"`
 }
 
 func (o *Options) PopulateDefaults() {

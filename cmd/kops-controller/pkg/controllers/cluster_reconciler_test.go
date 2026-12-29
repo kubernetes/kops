@@ -121,3 +121,41 @@ func TestDetectInstanceGroupMinSizeDrift_SkipsKarpenter(t *testing.T) {
 		t.Fatalf("unexpected drift = %+v", drift)
 	}
 }
+
+func TestDetectUnhealthyNodesAndCap(t *testing.T) {
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	nodes := []corev1.Node{
+		{
+			ObjectMeta: metav1.ObjectMeta{Name: "healthy"},
+			Status: corev1.NodeStatus{Conditions: []corev1.NodeCondition{{
+				Type: corev1.NodeReady, Status: corev1.ConditionTrue, LastTransitionTime: metav1.NewTime(now.Add(-20 * time.Minute)),
+			}}},
+		},
+		{
+			ObjectMeta: metav1.ObjectMeta{Name: "transient-notready"},
+			Status: corev1.NodeStatus{Conditions: []corev1.NodeCondition{{
+				Type: corev1.NodeReady, Status: corev1.ConditionFalse, LastTransitionTime: metav1.NewTime(now.Add(-2 * time.Minute)),
+			}}},
+		},
+		{
+			ObjectMeta: metav1.ObjectMeta{Name: "wedged-1"},
+			Status: corev1.NodeStatus{Conditions: []corev1.NodeCondition{{
+				Type: corev1.NodeReady, Status: corev1.ConditionUnknown, LastTransitionTime: metav1.NewTime(now.Add(-10 * time.Minute)),
+			}}},
+		},
+		{
+			ObjectMeta: metav1.ObjectMeta{Name: "wedged-2"},
+			Status: corev1.NodeStatus{Conditions: []corev1.NodeCondition{{
+				Type: corev1.NodeReady, Status: corev1.ConditionFalse, LastTransitionTime: metav1.NewTime(now.Add(-15 * time.Minute)),
+			}}},
+		},
+	}
+	drift := DetectUnhealthyNodes(nodes, 5*time.Minute, now)
+	if len(drift) != 2 {
+		t.Fatalf("len(drift) = %d, want 2 (%+v)", len(drift), drift)
+	}
+	capped := CapDriftItems(drift, 1)
+	if len(capped) != 1 || capped[0].Resource != "Node/wedged-1" {
+		t.Fatalf("capped = %+v, want [Node/wedged-1]", capped)
+	}
+}
