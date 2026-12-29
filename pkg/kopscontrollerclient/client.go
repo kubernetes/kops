@@ -178,6 +178,13 @@ func (b *Client) Query(ctx context.Context, challengeListener *bootstrap.Challen
 			}
 			return false, fmt.Errorf("request to kops-controller failed: %w", doErr)
 		}
+		if usingRegional && resp.StatusCode >= http.StatusInternalServerError {
+			_ = resp.Body.Close()
+			klog.Warningf("regional bootstrap endpoint %q returned %d; falling back to primary %q", bootstrapURL.String(), resp.StatusCode, primaryURL.String())
+			bootstrapURL = primaryURL
+			usingRegional = false
+			return false, fmt.Errorf("regional kops-controller returned status %d", resp.StatusCode)
+		}
 
 		response = resp
 		return true, nil

@@ -105,3 +105,54 @@ func TestClientQuery_FallsBackToBaseURLWhenResolvedRegionalEndpointDown(t *testi
 		t.Fatalf("bootstrapHits = %d, want 1", bootstrapHits)
 	}
 }
+
+func TestClientQuery_FallsBackToBaseURLOnRegional5xx(t *testing.T) {
+	regionalSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "bad gateway", http.StatusServiceUnavailable)
+	}))
+	defer regionalSrv.Close()
+	regionalURL, _ := url.Parse(regionalSrv.URL)
+
+	var primaryHits int
+	primarySrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/bootstrap/endpoint":
+			_ = json.NewEncoder(w).Encode(RegionalBootstrapEndpoint{
+				Region:  "europe-west4",
+				Address: regionalURL.Host,
+				Healthy: true,
+			})
+		case "/bootstrap":
+			primaryHits++
+			_ = json.NewEncoder(w).Encode(nodeup.BootstrapResponse{})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer primarySrv.Close()
+
+	base, _ := url.Parse(primarySrv.URL)
+	hc := primarySrv.Client()
+	// Trust both httptest TLS certificates.
+	if tr, ok := hc.Transport.(*http.Transport); ok && tr.TLSClientConfig != nil {
+		tr.TLSClientConfig.RootCAs.AddCert(regionalSrv.Certificate())
+	}
+	c := &Client{
+		BaseURL:       *base,
+		LocalRegion:   "europe-west4",
+		Authenticator: stubAuthenticator{},
+		httpClient:    hc,
+		Backoff: wait.Backoff{
+			Duration: 10 * time.Millisecond,
+			Steps:    3,
+		},
+	}
+
+	var resp nodeup.BootstrapResponse
+	if err := c.Query(context.Background(), nil, &nodeup.BootstrapRequest{}, &resp); err != nil {
+		t.Fatalf("Query should fall back to primary BaseURL on regional 503: %v", err)
+	}
+	if primaryHits != 1 {
+		t.Fatalf("primaryHits = %d, want 1", primaryHits)
+	}
+}
