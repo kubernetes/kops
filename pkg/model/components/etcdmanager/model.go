@@ -641,6 +641,7 @@ func (b *EtcdManagerBuilder) buildPod(etcdCluster kops.EtcdClusterSpec, instance
 			container.Env = append(container.Env, configOverwrite)
 		}
 	}
+	container.Env = applyEtcdGuardrailEnv(container.Env)
 
 	{
 		foundPKI := false
