@@ -28,7 +28,7 @@ source "${REPO_ROOT}"/tests/e2e/scenarios/lib/common.sh
 
 # AI Conformance requirements:
 # - Kubernetes 1.35
-# - NVIDIA L4 Instances (g6.xlarge on AWS)
+# - NVIDIA GPU Instances (g6.xlarge on AWS, with g4dn.xlarge and g7.2xlarge as fallbacks)
 # - Gateway API
 # - Gang Scheduling (Kueue)
 # - Robust Controller (KubeRay)
@@ -89,8 +89,18 @@ spec:
   machineType: g6.xlarge
   maxSize: 3
   minSize: 2
+  # g6.xlarge capacity is often short, so fall back to other single-GPU types in order.
+  mixedInstancesPolicy:
+    instances:
+    - g6.xlarge
+    - g4dn.xlarge
+    - g7.2xlarge
+    onDemandAllocationStrategy: prioritized
   role: Node
   rootVolumeSize: 100
+  # A rebalance terminates a node that already has the NVIDIA driver installed.
+  suspendProcesses:
+  - AZRebalance
   subnets:
   - us-east-2a
   - us-east-2b
@@ -158,8 +168,9 @@ rm -f prometheus-adapter-values.yaml
 # Manages the full NVIDIA stack: kernel driver, container toolkit, device plugin, DCGM exporter.
 # The driver is installed into /run/nvidia/driver on each node.
 # DCGM exporter is enabled with ServiceMonitor for Prometheus integration.
+# The driver install takes up to 5 minutes per node, and GPU nodes can join late.
 echo "Installing NVIDIA GPU Operator with DCGM exporter..."
-helm upgrade -i nvidia-gpu-operator --wait \
+helm upgrade -i nvidia-gpu-operator --wait --timeout 20m \
   -n gpu-operator --create-namespace \
   nvidia/gpu-operator \
   --version=v25.10.1 \
