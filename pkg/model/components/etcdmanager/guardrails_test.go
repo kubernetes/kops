@@ -28,6 +28,7 @@ func TestApplyEtcdGuardrailEnv_Defaults(t *testing.T) {
 		"ETCD_QUOTA_BACKEND_BYTES":       DefaultEtcdQuotaBackendBytes,
 		"ETCD_AUTO_COMPACTION_MODE":      DefaultEtcdAutoCompactionMode,
 		"ETCD_AUTO_COMPACTION_RETENTION": DefaultEtcdAutoCompactionRetention,
+		"ETCD_SNAPSHOT_COUNT":            DefaultEtcdSnapshotCount,
 	}
 	if len(got) != len(want) {
 		t.Fatalf("len(got) = %d, want %d", len(got), len(want))
@@ -44,10 +45,11 @@ func TestApplyEtcdGuardrailEnv_PreservesUserOverrides(t *testing.T) {
 		{Name: "ETCD_QUOTA_BACKEND_BYTES", Value: "17179869184"},
 		{Name: "ETCD_AUTO_COMPACTION_MODE", Value: "revision"},
 		{Name: "ETCD_AUTO_COMPACTION_RETENTION", Value: "1000"},
+		{Name: "ETCD_SNAPSHOT_COUNT", Value: "50000"},
 	}
 	got := applyEtcdGuardrailEnv(custom)
-	if len(got) != 3 {
-		t.Fatalf("len(got) = %d, want 3", len(got))
+	if len(got) != 4 {
+		t.Fatalf("len(got) = %d, want 4", len(got))
 	}
 	for i := range custom {
 		if got[i] != custom[i] {

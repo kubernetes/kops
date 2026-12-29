@@ -29,6 +29,8 @@ const (
 	DefaultEtcdAutoCompactionMode = "periodic"
 	// DefaultEtcdAutoCompactionRetention retains 1 hour of MVCC history before auto-compaction.
 	DefaultEtcdAutoCompactionRetention = "1h"
+	// DefaultEtcdSnapshotCount triggers periodic Raft snapshots to bound WAL growth.
+	DefaultEtcdSnapshotCount = "10000"
 )
 
 // defaultEtcdGuardrailEnv returns production-safe etcd-manager env defaults
@@ -38,6 +40,7 @@ func defaultEtcdGuardrailEnv() []v1.EnvVar {
 		{Name: "ETCD_QUOTA_BACKEND_BYTES", Value: DefaultEtcdQuotaBackendBytes},
 		{Name: "ETCD_AUTO_COMPACTION_MODE", Value: DefaultEtcdAutoCompactionMode},
 		{Name: "ETCD_AUTO_COMPACTION_RETENTION", Value: DefaultEtcdAutoCompactionRetention},
+		{Name: "ETCD_SNAPSHOT_COUNT", Value: DefaultEtcdSnapshotCount},
 	}
 }
 
