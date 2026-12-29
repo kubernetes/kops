@@ -87,14 +87,18 @@ func NewServer(vfsContext *vfs.VFSContext, opt *config.Options, verifier bootstr
 		},
 	}
 
+	var ipLim *ipRateLimiter
+	if opt.Server.PerIPBootstrapQPS > 0 {
+		ipLim = newIPRateLimiter(opt.Server.PerIPBootstrapQPS, opt.Server.PerIPBootstrapBurst)
+	}
 	s := &Server{
 		opt:            opt,
 		certNames:      sets.New(opt.Server.CertNames...),
 		server:         server,
 		verifier:       verifier,
 		uncachedClient: uncachedClient,
-		gate:           newBootstrapGate(defaultMaxConcurrentBootstraps, defaultMaxBootstrapQueueWait),
-		ipLimiter:      newIPRateLimiter(defaultPerIPBootstrapQPS, defaultPerIPBootstrapBurst),
+		gate:           newBootstrapGate(opt.Server.MaxConcurrentBootstraps, defaultMaxBootstrapQueueWait),
+		ipLimiter:      ipLim,
 		replayCache:    bootstrap.NewReplayCache(10*time.Minute, 0),
 	}
 
@@ -160,8 +164,17 @@ func (s *Server) bootstrapEndpoint(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
 		return
 	}
+	var body []byte
+	if req.Body != nil {
+		var err error
+		body, err = io.ReadAll(http.MaxBytesReader(w, req.Body, 64<<10))
+		if err != nil {
+			http.Error(w, "failed to read body", http.StatusBadRequest)
+			return
+		}
+	}
 	if s.verifier != nil {
-		if _, err := s.verifier.VerifyToken(req.Context(), req, req.Header.Get("Authorization"), nil); err != nil {
+		if _, err := s.verifier.VerifyToken(req.Context(), req, req.Header.Get("Authorization"), body); err != nil {
 			http.Error(w, "failed to verify token", http.StatusForbidden)
 			return
 		}
@@ -236,6 +249,7 @@ func (s *Server) bootstrap(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		klog.Infof("bootstrap %s read err: %v", r.RemoteAddr, err)
@@ -261,6 +275,7 @@ func (s *Server) bootstrap(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("failed to verify token"))
 		return
 	}
+	replayCommitted := false
 	if s.replayCache != nil && id.ReplayKey != "" {
 		if !s.replayCache.CheckAndMark(id.ReplayKey) {
 			emitAuditEvent(auditEvent{RequestID: requestID, Event: "bootstrap", Outcome: "denied", Reason: "replay_detected", RemoteAddr: r.RemoteAddr, NodeName: id.NodeName})
@@ -268,6 +283,12 @@ func (s *Server) bootstrap(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte("replayed token"))
 			return
 		}
+		replayKey := id.ReplayKey
+		defer func() {
+			if !replayCommitted {
+				s.replayCache.Delete(replayKey)
+			}
+		}()
 	}
 
 	// Once the node is registered, we don't allow further registrations, this protects against a pod or escaped workload attempting to impersonate the node.
@@ -360,6 +381,7 @@ func (s *Server) bootstrap(w http.ResponseWriter, r *http.Request) {
 		resp.Certs[name] = cert
 	}
 
+	replayCommitted = true
 	emitAuditEvent(auditEvent{RequestID: requestID, Event: "bootstrap", Outcome: "success", RemoteAddr: r.RemoteAddr, NodeName: id.NodeName, InstanceGroup: id.InstanceGroupName})
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(resp)
