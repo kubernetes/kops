@@ -1,0 +1,125 @@
+/*
+Copyright 2026 The Kubernetes Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package controllers
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"time"
+)
+
+// DriftItem describes a single detected divergence between desired kOps
+// Cluster/InstanceGroup spec and observed live cluster state.
+type DriftItem struct {
+	Resource string
+	Field    string
+	Desired  string
+	Observed string
+}
+
+// DriftDetector inspects live state and returns any drifted fields.
+type DriftDetector func(ctx context.Context) ([]DriftItem, error)
+
+// DriftRemediator applies corrective actions for detected drift.
+type DriftRemediator func(ctx context.Context, drift []DriftItem) error
+
+// ClusterReconciler continuously reconciles desired kOps cluster state against
+// observed live state, supporting both dry-run audit mode and active remediation
+// with bounded consecutive-error backoff.
+type ClusterReconciler struct {
+	Interval   time.Duration
+	DryRun     bool
+	Detect     DriftDetector
+	Remediate  DriftRemediator
+	MaxBackoff time.Duration
+
+	mu          sync.Mutex
+	lastDrift   []DriftItem
+	lastErr     error
+	reconciles  int
+	remediated  int
+	consecutive int
+}
+
+// ReconcileOnce executes a single drift-detection and optional remediation pass.
+func (r *ClusterReconciler) ReconcileOnce(ctx context.Context) ([]DriftItem, error) {
+	if r.Detect == nil {
+		return nil, fmt.Errorf("ClusterReconciler.Detect is nil")
+	}
+	drift, err := r.Detect(ctx)
+	r.mu.Lock()
+	r.reconciles++
+	if err != nil {
+		r.lastErr = err
+		r.consecutive++
+		r.mu.Unlock()
+		return nil, err
+	}
+	r.lastDrift = append([]DriftItem(nil), drift...)
+	r.mu.Unlock()
+
+	if len(drift) > 0 && !r.DryRun && r.Remediate != nil {
+		if err := r.Remediate(ctx, drift); err != nil {
+			r.mu.Lock()
+			r.lastErr = err
+			r.consecutive++
+			r.mu.Unlock()
+			return drift, err
+		}
+		r.mu.Lock()
+		r.remediated += len(drift)
+		r.mu.Unlock()
+	}
+
+	r.mu.Lock()
+	r.lastErr = nil
+	r.consecutive = 0
+	r.mu.Unlock()
+	return drift, nil
+}
+
+// NextDelay returns the delay before the next reconcile tick, applying
+// exponential backoff capped at MaxBackoff after consecutive errors.
+func (r *ClusterReconciler) NextDelay() time.Duration {
+	r.mu.Lock()
+	errs := r.consecutive
+	r.mu.Unlock()
+	base := r.Interval
+	if base <= 0 {
+		base = 30 * time.Second
+	}
+	maxD := r.MaxBackoff
+	if maxD <= 0 {
+		maxD = 5 * time.Minute
+	}
+	d := base
+	for i := 0; i < errs && d < maxD; i++ {
+		d *= 2
+		if d > maxD {
+			d = maxD
+		}
+	}
+	return d
+}
+
+// Stats returns total reconcile passes, remediated drift items, and last error.
+func (r *ClusterReconciler) Stats() (reconciles int, remediated int, lastErr error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.reconciles, r.remediated, r.lastErr
+}
