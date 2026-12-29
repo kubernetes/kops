@@ -643,7 +643,13 @@ func (b *EtcdManagerBuilder) buildPod(etcdCluster kops.EtcdClusterSpec, instance
 	}
 	if b.Cluster.Annotations[AnnotationEtcdGuardrails] == "true" {
 		container.Env = applyEtcdGuardrailEnv(container.Env)
-		quotaBytes, _ := strconv.ParseInt(DefaultEtcdQuotaBackendBytes, 10, 64)
+		quotaStr := DefaultEtcdQuotaBackendBytes
+		for _, ev := range container.Env {
+			if ev.Name == "ETCD_QUOTA_BACKEND_BYTES" && ev.Value != "" {
+				quotaStr = ev.Value
+			}
+		}
+		quotaBytes, _ := strconv.ParseInt(quotaStr, 10, 64)
 		for _, m := range etcdCluster.Members {
 			if m.VolumeSize != nil && *m.VolumeSize > 0 {
 				volBytes := int64(*m.VolumeSize) << 30

@@ -23,7 +23,17 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"time"
+
+	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/kops/pkg/apis/nodeup"
 )
+
+type stubAuthenticator struct{}
+
+func (stubAuthenticator) CreateToken([]byte) (string, error) {
+	return "stub-token", nil
+}
 
 func TestResolveRegionalBaseURL(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -50,5 +60,48 @@ func TestResolveRegionalBaseURL(t *testing.T) {
 	fallback := c.ResolveRegionalBaseURL(context.Background(), "unknown-region")
 	if fallback.Host != base.Host {
 		t.Fatalf("fallback Host = %q, want %q", fallback.Host, base.Host)
+	}
+}
+
+func TestClientQuery_FallsBackToBaseURLWhenResolvedRegionalEndpointDown(t *testing.T) {
+	var bootstrapHits int
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/bootstrap/endpoint":
+			_ = json.NewEncoder(w).Encode(RegionalBootstrapEndpoint{
+				Region:  "europe-west4",
+				Address: "127.0.0.1:1",
+				Healthy: true,
+			})
+		case "/bootstrap":
+			bootstrapHits++
+			_ = json.NewEncoder(w).Encode(nodeup.BootstrapResponse{})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	base, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatalf("parse url: %v", err)
+	}
+	c := &Client{
+		BaseURL:       *base,
+		LocalRegion:   "europe-west4",
+		Authenticator: stubAuthenticator{},
+		httpClient:    srv.Client(),
+		Backoff: wait.Backoff{
+			Duration: 10 * time.Millisecond,
+			Steps:    3,
+		},
+	}
+
+	var resp nodeup.BootstrapResponse
+	if err := c.Query(context.Background(), nil, &nodeup.BootstrapRequest{}, &resp); err != nil {
+		t.Fatalf("Query should fall back to primary BaseURL when regional endpoint is unreachable: %v", err)
+	}
+	if bootstrapHits != 1 {
+		t.Fatalf("bootstrapHits = %d, want 1", bootstrapHits)
 	}
 }

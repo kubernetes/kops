@@ -25,6 +25,7 @@ import (
 
 	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	_ "k8s.io/client-go/plugin/pkg/client/auth/gcp"
@@ -350,12 +351,15 @@ func main() {
 						},
 					}
 					err := mgr.GetClient().Get(ctx, client.ObjectKeyFromObject(cm), cm)
+					if err != nil && !apierrors.IsNotFound(err) {
+						return err
+					}
 					if cm.Data == nil {
 						cm.Data = map[string]string{}
 					}
 					cm.Data["targetReplicas"] = fmt.Sprintf("%d", desired)
 					cm.Data["updatedAt"] = time.Now().UTC().Format(time.RFC3339)
-					if err != nil {
+					if apierrors.IsNotFound(err) {
 						return mgr.GetClient().Create(ctx, cm)
 					}
 					return mgr.GetClient().Update(ctx, cm)

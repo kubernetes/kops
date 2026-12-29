@@ -127,11 +127,18 @@ func (b *Client) Query(ctx context.Context, challengeListener *bootstrap.Challen
 		return fi.NewTryAgainLaterError(fmt.Sprintf("kops-controller DNS not setup yet (placeholder IP found: %v)", ips))
 	}
 
-	bootstrapURL := b.BaseURL
+	primaryURL := b.BaseURL
+	primaryURL.Path = path.Join(primaryURL.Path, "/bootstrap")
+	bootstrapURL := primaryURL
+	usingRegional := false
 	if b.LocalRegion != "" {
-		bootstrapURL = b.ResolveRegionalBaseURL(ctx, b.LocalRegion)
+		resolved := b.ResolveRegionalBaseURL(ctx, b.LocalRegion)
+		if resolved.Host != b.BaseURL.Host {
+			resolved.Path = path.Join(resolved.Path, "/bootstrap")
+			bootstrapURL = resolved
+			usingRegional = true
+		}
 	}
-	bootstrapURL.Path = path.Join(bootstrapURL.Path, "/bootstrap")
 
 	backoff := b.Backoff
 	if backoff.Steps == 0 {
@@ -164,6 +171,11 @@ func (b *Client) Query(ctx context.Context, challengeListener *bootstrap.Challen
 
 		resp, doErr := b.httpClient.Do(httpReq)
 		if doErr != nil {
+			if usingRegional {
+				klog.Warningf("regional bootstrap endpoint %q failed (%v); falling back to primary %q", bootstrapURL.String(), doErr, primaryURL.String())
+				bootstrapURL = primaryURL
+				usingRegional = false
+			}
 			return false, fmt.Errorf("request to kops-controller failed: %w", doErr)
 		}
 
