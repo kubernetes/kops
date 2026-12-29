@@ -48,6 +48,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
+const defaultMaxTimeSkewSeconds = 300
+
 type tpmVerifier struct {
 	opt gcetpm.TPMVerifierOptions
 
@@ -67,12 +69,23 @@ func NewTPMVerifier(opt *gcetpm.TPMVerifierOptions, capiManager *capimanager.Man
 		return nil, fmt.Errorf("error building compute API client: %w", err)
 	}
 
+	resolvedOpt := *opt
+	if resolvedOpt.MaxTimeSkew <= 0 {
+		resolvedOpt.MaxTimeSkew = defaultMaxTimeSkewSeconds
+	}
 	return &tpmVerifier{
-		opt:               *opt,
+		opt:               resolvedOpt,
 		computeClient:     computeClient,
 		capiManager:       capiManager,
 		karpenterVerifier: gce.NewKarpenterVerifier(kubeReader, computeClient, opt.ProjectID, opt.ClusterName),
 	}, nil
+}
+
+func (v *tpmVerifier) maxTimeSkewSeconds() int64 {
+	if v.opt.MaxTimeSkew <= 0 {
+		return defaultMaxTimeSkewSeconds
+	}
+	return v.opt.MaxTimeSkew
 }
 
 var _ bootstrap.Verifier = (*tpmVerifier)(nil)
@@ -106,7 +119,7 @@ func (v *tpmVerifier) VerifyToken(ctx context.Context, rawRequest *http.Request,
 		return nil, fmt.Errorf("incorrect Audience")
 	}
 	timeSkew := math.Abs(time.Since(time.Unix(tokenData.Timestamp, 0)).Seconds())
-	if timeSkew > float64(v.opt.MaxTimeSkew) {
+	if timeSkew > float64(v.maxTimeSkewSeconds()) {
 		return nil, fmt.Errorf("incorrect Timestamp %v", tokenData.Timestamp)
 	}
 
@@ -191,6 +204,9 @@ func (v *tpmVerifier) VerifyToken(ctx context.Context, rawRequest *http.Request,
 			return nil, err
 		}
 
+		if instanceTemplate.Properties == nil {
+			return nil, fmt.Errorf("instance template %s has no properties", instanceTemplate.Name)
+		}
 		clusterName := gce.GetMetadataValue(instanceTemplate.Properties.Metadata, gcemetadata.MetadataKeyClusterName)
 		if clusterName == "" {
 			return nil, fmt.Errorf("could not determine cluster for instance %s", instance.SelfLink)
@@ -210,7 +226,18 @@ func (v *tpmVerifier) VerifyToken(ctx context.Context, rawRequest *http.Request,
 		return nil, err
 	}
 
+	if len(instance.NetworkInterfaces) == 0 || instance.NetworkInterfaces[0].NetworkIP == "" {
+		return nil, fmt.Errorf("instance %s has no network interface IP", instance.Name)
+	}
 	challengeEndpoint := instance.NetworkInterfaces[0].NetworkIP + ":" + strconv.Itoa(wellknownports.NodeupChallenge)
+
+	var replayKey string
+	if len(tokenData.Nonce) > 0 {
+		h := sha256.New()
+		h.Write(token.Data)
+		h.Write(token.Signature)
+		replayKey = fmt.Sprintf("gce-tpm:%x", h.Sum(nil))
+	}
 
 	result := &bootstrap.VerifyResult{
 		NodeName:          instance.Name,
@@ -218,6 +245,7 @@ func (v *tpmVerifier) VerifyToken(ctx context.Context, rawRequest *http.Request,
 		CAPIMachine:       capiMachine,
 		CertificateNames:  sans,
 		ChallengeEndpoint: challengeEndpoint,
+		ReplayKey:         replayKey,
 	}
 
 	return result, nil
