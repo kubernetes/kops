@@ -140,6 +140,9 @@ CAs:
     -----END CERTIFICATE-----
 ClusterName: minimal-gce-split-cp.example.com
 DNSZone: "1"
+EtcdClusterNames:
+- main
+- events
 FileAssets:
 - content: |
     apiVersion: kubescheduler.config.k8s.io/v1
