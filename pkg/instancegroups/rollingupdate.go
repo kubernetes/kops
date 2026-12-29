@@ -84,6 +84,12 @@ type RollingUpdateCluster struct {
 	// DrainTimeout is the maximum amount of time to wait while draining a node.
 	DrainTimeout time.Duration
 
+	// CanaryFirst updates the first sorted InstanceGroup alone before the remaining fleet.
+	CanaryFirst bool
+
+	// SLOGate optionally checks cluster SLO health between rolling-update waves.
+	SLOGate SLOGate
+
 	// Options holds user-specified options
 	Options RollingUpdateOptions
 }
