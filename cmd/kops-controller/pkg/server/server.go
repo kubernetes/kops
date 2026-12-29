@@ -87,6 +87,10 @@ func NewServer(vfsContext *vfs.VFSContext, opt *config.Options, verifier bootstr
 		},
 	}
 
+	var gate *bootstrapGate
+	if opt.Server.MaxConcurrentBootstraps > 0 {
+		gate = newBootstrapGate(opt.Server.MaxConcurrentBootstraps, defaultMaxBootstrapQueueWait)
+	}
 	var ipLim *ipRateLimiter
 	if opt.Server.PerIPBootstrapQPS > 0 {
 		ipLim = newIPRateLimiter(opt.Server.PerIPBootstrapQPS, opt.Server.PerIPBootstrapBurst)
@@ -97,7 +101,7 @@ func NewServer(vfsContext *vfs.VFSContext, opt *config.Options, verifier bootstr
 		server:         server,
 		verifier:       verifier,
 		uncachedClient: uncachedClient,
-		gate:           newBootstrapGate(opt.Server.MaxConcurrentBootstraps, defaultMaxBootstrapQueueWait),
+		gate:           gate,
 		ipLimiter:      ipLim,
 		replayCache:    bootstrap.NewReplayCache(10*time.Minute, 0),
 	}

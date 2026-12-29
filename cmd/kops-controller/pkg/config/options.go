@@ -83,7 +83,7 @@ type ServerOptions struct {
 	// RegionalEndpoints lists multi-region kops-controller bootstrap endpoints for regional failover.
 	RegionalEndpoints []RegionalEndpointOptions `json:"regionalEndpoints,omitempty"`
 
-	// MaxConcurrentBootstraps caps simultaneous /bootstrap requests (defaults to 64).
+	// MaxConcurrentBootstraps caps simultaneous /bootstrap requests when > 0 (disabled when 0).
 	MaxConcurrentBootstraps int `json:"maxConcurrentBootstraps,omitempty"`
 	// PerIPBootstrapQPS enables per-source-IP rate limiting when > 0. Disabled by default so
 	// NAT/proxy-fronted 10k-node join bursts are not throttled on a shared source IP.
