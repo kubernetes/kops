@@ -34,8 +34,9 @@ type ControlPlaneAutoscaler struct {
 	ScaleDownCooldown time.Duration
 	DryRun            bool
 
-	ObserveNodes func(ctx context.Context) (int, error)
-	ApplyScale   func(ctx context.Context, desired int) error
+	ObserveNodes   func(ctx context.Context) (int, error)
+	ObserveCurrent func(ctx context.Context) (int, error)
+	ApplyScale     func(ctx context.Context, desired int) error
 	Now          func() time.Time
 
 	mu            sync.Mutex
@@ -85,9 +86,20 @@ func (a *ControlPlaneAutoscaler) Step(ctx context.Context) (int, error) {
 	now := nowFn()
 	desired := ComputeControlPlaneReplicas(nodes, a.NodesPerReplica, a.MinReplicas, a.MaxReplicas)
 
+	var observedCurrent int
+	if a.ObserveCurrent != nil {
+		if cur, err := a.ObserveCurrent(ctx); err == nil && cur > 0 {
+			observedCurrent = cur
+		}
+	}
+
 	a.mu.Lock()
 	if a.current == 0 {
-		a.current = desired
+		if observedCurrent > 0 {
+			a.current = observedCurrent
+		} else {
+			a.current = desired
+		}
 	}
 	cooldown := a.ScaleDownCooldown
 	if cooldown <= 0 {

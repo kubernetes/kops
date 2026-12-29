@@ -88,3 +88,25 @@ func TestControlPlaneAutoscaler_ScaleUpAndCooldownHysteresis(t *testing.T) {
 		t.Fatalf("applied = %v, want [3 6 6 3]", applied)
 	}
 }
+
+func TestControlPlaneAutoscaler_ScalesDownFromObservedOverprovisionedState(t *testing.T) {
+	now := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	var gotDesired int
+	a := &ControlPlaneAutoscaler{
+		MinReplicas:       3,
+		MaxReplicas:       12,
+		NodesPerReplica:   1000,
+		ScaleDownCooldown: 10 * time.Minute,
+		Now:               func() time.Time { return now },
+		ObserveNodes:      func(_ context.Context) (int, error) { return 500, nil },
+		ObserveCurrent:    func(_ context.Context) (int, error) { return 9, nil },
+		ApplyScale: func(_ context.Context, d int) error {
+			gotDesired = d
+			return nil
+		},
+	}
+	got, err := a.Step(context.Background())
+	if err != nil || got != 3 || gotDesired != 3 {
+		t.Fatalf("got=(%d, %v) applied=%d, want (3, nil) applied=3", got, err, gotDesired)
+	}
+}

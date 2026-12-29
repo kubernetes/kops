@@ -128,6 +128,9 @@ func (b *Client) Query(ctx context.Context, challengeListener *bootstrap.Challen
 	}
 
 	bootstrapURL := b.BaseURL
+	if b.LocalRegion != "" {
+		bootstrapURL = b.ResolveRegionalBaseURL(ctx, b.LocalRegion)
+	}
 	bootstrapURL.Path = path.Join(bootstrapURL.Path, "/bootstrap")
 
 	backoff := b.Backoff

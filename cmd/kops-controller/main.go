@@ -327,9 +327,38 @@ func main() {
 					}
 					return len(nodes.Items), nil
 				},
-				ApplyScale: func(_ context.Context, desired int) error {
-					klog.Infof("ControlPlaneAutoscaler target apiserver replicas=%d", desired)
-					return nil
+				ObserveCurrent: func(ctx context.Context) (int, error) {
+					var nodes corev1.NodeList
+					if err := mgr.GetClient().List(ctx, &nodes); err != nil {
+						return 0, err
+					}
+					cpCount := 0
+					for i := range nodes.Items {
+						if _, ok := nodes.Items[i].Labels["node-role.kubernetes.io/api-server"]; ok {
+							cpCount++
+						} else if _, ok := nodes.Items[i].Labels["node-role.kubernetes.io/control-plane"]; ok {
+							cpCount++
+						}
+					}
+					return cpCount, nil
+				},
+				ApplyScale: func(ctx context.Context, desired int) error {
+					cm := &corev1.ConfigMap{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:      "kops-control-plane-autoscaler",
+							Namespace: "kube-system",
+						},
+					}
+					err := mgr.GetClient().Get(ctx, client.ObjectKeyFromObject(cm), cm)
+					if cm.Data == nil {
+						cm.Data = map[string]string{}
+					}
+					cm.Data["targetReplicas"] = fmt.Sprintf("%d", desired)
+					cm.Data["updatedAt"] = time.Now().UTC().Format(time.RFC3339)
+					if err != nil {
+						return mgr.GetClient().Create(ctx, cm)
+					}
+					return mgr.GetClient().Update(ctx, cm)
 				},
 			})
 		}
