@@ -62,11 +62,11 @@ type KarpenterVerifier struct {
 	project        string
 	clusterName    string
 
-	indexMu      sync.RWMutex
-	refreshMu    sync.Mutex
-	claimByPID   map[string]string
-	templatesMu  sync.RWMutex
-	templates    map[string]*compute.InstanceTemplate
+	indexMu     sync.RWMutex
+	refreshMu   sync.Mutex
+	claimByPID  map[string]string
+	templatesMu sync.RWMutex
+	templates   map[string]*compute.InstanceTemplate
 }
 
 // NewKarpenterVerifier constructs a KarpenterVerifier. It returns nil if kubeReader is nil.

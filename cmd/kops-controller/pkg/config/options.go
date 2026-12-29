@@ -50,17 +50,17 @@ type Options struct {
 }
 
 type AutoRepairOptions struct {
-	Enabled             bool `json:"enabled,omitempty"`
-	NotReadyGraceSec    int  `json:"notReadyGraceSec,omitempty"`
-	MaxRepairsPerCycle  int  `json:"maxRepairsPerCycle,omitempty"`
+	Enabled            bool `json:"enabled,omitempty"`
+	NotReadyGraceSec   int  `json:"notReadyGraceSec,omitempty"`
+	MaxRepairsPerCycle int  `json:"maxRepairsPerCycle,omitempty"`
 }
 
 type ControlPlaneAutoscalerOptions struct {
-	Enabled             bool `json:"enabled,omitempty"`
-	MinReplicas         int  `json:"minReplicas,omitempty"`
-	MaxReplicas         int  `json:"maxReplicas,omitempty"`
-	NodesPerReplica     int  `json:"nodesPerReplica,omitempty"`
-	ScaleDownCooldownS  int  `json:"scaleDownCooldownSec,omitempty"`
+	Enabled            bool `json:"enabled,omitempty"`
+	MinReplicas        int  `json:"minReplicas,omitempty"`
+	MaxReplicas        int  `json:"maxReplicas,omitempty"`
+	NodesPerReplica    int  `json:"nodesPerReplica,omitempty"`
+	ScaleDownCooldownS int  `json:"scaleDownCooldownSec,omitempty"`
 }
 
 func (o *Options) PopulateDefaults() {

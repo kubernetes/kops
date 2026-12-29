@@ -31,9 +31,9 @@ type EtcdMemberMetrics struct {
 // EtcdHealthPolicy defines thresholds for automated online defragmentation
 // and cloud block-disk expansion.
 type EtcdHealthPolicy struct {
-	DefragQuotaRatio        float64
-	DefragFragmentationMin  float64
-	DiskExpandRatio         float64
+	DefragQuotaRatio       float64
+	DefragFragmentationMin float64
+	DiskExpandRatio        float64
 }
 
 // DefaultEtcdHealthPolicy returns production-safe etcd storage guardrails.
@@ -47,11 +47,11 @@ func DefaultEtcdHealthPolicy() EtcdHealthPolicy {
 
 // DefragDecision reports recommended maintenance actions for a member.
 type DefragDecision struct {
-	Member           string
-	IsLeader         bool
-	NeedsDefrag      bool
-	NeedsDiskExpand  bool
-	Reason           string
+	Member          string
+	IsLeader        bool
+	NeedsDefrag     bool
+	NeedsDiskExpand bool
+	Reason          string
 }
 
 // PlanEtcdMaintenance evaluates all etcd members and returns maintenance decisions

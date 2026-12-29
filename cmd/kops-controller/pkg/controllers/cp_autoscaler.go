@@ -37,7 +37,7 @@ type ControlPlaneAutoscaler struct {
 	ObserveNodes   func(ctx context.Context) (int, error)
 	ObserveCurrent func(ctx context.Context) (int, error)
 	ApplyScale     func(ctx context.Context, desired int) error
-	Now          func() time.Time
+	Now            func() time.Time
 
 	mu            sync.Mutex
 	current       int
