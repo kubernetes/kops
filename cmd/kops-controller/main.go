@@ -297,12 +297,13 @@ func main() {
 					if err := mgr.GetClient().Get(ctx, client.ObjectKey{Name: nodeName}, &node); err != nil {
 						continue
 					}
+					patch := client.MergeFrom(node.DeepCopy())
 					node.Spec.Unschedulable = true
 					if node.Annotations == nil {
 						node.Annotations = map[string]string{}
 					}
 					node.Annotations["kops.k8s.io/auto-repair-requested"] = time.Now().UTC().Format(time.RFC3339)
-					if err := mgr.GetClient().Update(ctx, &node); err != nil {
+					if err := mgr.GetClient().Patch(ctx, &node, patch); err != nil {
 						return err
 					}
 					klog.Infof("ClusterReconciler cordoned unhealthy node %q for auto-repair", nodeName)

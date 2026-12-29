@@ -49,6 +49,9 @@ type Client struct {
 	// BaseURL is the base URL for the server
 	BaseURL url.URL
 
+	// LocalRegion optionally triggers regional endpoint resolution via /bootstrap/endpoint before Query.
+	LocalRegion string
+
 	// Backoff controls how long a single Query keeps retrying BaseURL before giving up.
 	// If unset, DefaultBackoff is used. Bootstrap callers can use PerServerBackoff
 	// so one unreachable server does not consume their entire retry budget.

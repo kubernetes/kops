@@ -168,6 +168,15 @@ func DetectUnhealthyNodes(nodes []corev1.Node, gracePeriod time.Duration, now ti
 	var drift []DriftItem
 	for i := range nodes {
 		n := &nodes[i]
+		if _, isCP := n.Labels["node-role.kubernetes.io/control-plane"]; isCP {
+			continue
+		}
+		if _, isAPI := n.Labels["node-role.kubernetes.io/api-server"]; isAPI {
+			continue
+		}
+		if _, already := n.Annotations["kops.k8s.io/auto-repair-requested"]; already {
+			continue
+		}
 		for _, cond := range n.Status.Conditions {
 			if cond.Type != corev1.NodeReady {
 				continue

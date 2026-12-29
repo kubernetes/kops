@@ -149,6 +149,18 @@ func TestDetectUnhealthyNodesAndCap(t *testing.T) {
 				Type: corev1.NodeReady, Status: corev1.ConditionFalse, LastTransitionTime: metav1.NewTime(now.Add(-15 * time.Minute)),
 			}}},
 		},
+		{
+			ObjectMeta: metav1.ObjectMeta{Name: "cp-1", Labels: map[string]string{"node-role.kubernetes.io/control-plane": ""}},
+			Status: corev1.NodeStatus{Conditions: []corev1.NodeCondition{{
+				Type: corev1.NodeReady, Status: corev1.ConditionFalse, LastTransitionTime: metav1.NewTime(now.Add(-20 * time.Minute)),
+			}}},
+		},
+		{
+			ObjectMeta: metav1.ObjectMeta{Name: "already-repaired", Annotations: map[string]string{"kops.k8s.io/auto-repair-requested": "2026-12-29T11:50:00Z"}},
+			Status: corev1.NodeStatus{Conditions: []corev1.NodeCondition{{
+				Type: corev1.NodeReady, Status: corev1.ConditionFalse, LastTransitionTime: metav1.NewTime(now.Add(-20 * time.Minute)),
+			}}},
+		},
 	}
 	drift := DetectUnhealthyNodes(nodes, 5*time.Minute, now)
 	if len(drift) != 2 {
