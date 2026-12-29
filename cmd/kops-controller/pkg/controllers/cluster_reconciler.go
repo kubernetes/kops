@@ -123,3 +123,20 @@ func (r *ClusterReconciler) Stats() (reconciles int, remediated int, lastErr err
 	defer r.mu.Unlock()
 	return r.reconciles, r.remediated, r.lastErr
 }
+
+// NeedLeaderElection ensures only the active kops-controller leader runs continuous reconciliation.
+func (r *ClusterReconciler) NeedLeaderElection() bool { return true }
+
+// Start implements controller-runtime's manager.Runnable loop.
+func (r *ClusterReconciler) Start(ctx context.Context) error {
+	for {
+		_, _ = r.ReconcileOnce(ctx)
+		timer := time.NewTimer(r.NextDelay())
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil
+		case <-timer.C:
+		}
+	}
+}

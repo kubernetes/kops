@@ -97,9 +97,10 @@ var (
 
 // RollingUpdateOptions is the command Object for a Rolling Update.
 type RollingUpdateOptions struct {
-	Yes       bool
-	Force     bool
-	CloudOnly bool
+	Yes         bool
+	Force       bool
+	CloudOnly   bool
+	CanaryFirst bool
 
 	// The following two variables are when kOps is validating a cluster
 	// during a rolling update.
@@ -198,6 +199,7 @@ func NewCmdRollingUpdateCluster(f *util.Factory, out io.Writer) *cobra.Command {
 	cmd.Flags().BoolVarP(&options.Yes, "yes", "y", options.Yes, "Perform rolling update immediately; without --yes rolling-update executes a dry-run")
 	cmd.Flags().BoolVar(&options.Force, "force", options.Force, "Force rolling update, even if no changes")
 	cmd.Flags().BoolVar(&options.CloudOnly, "cloudonly", options.CloudOnly, "Perform rolling update without validating cluster status (will cause downtime)")
+	cmd.Flags().BoolVar(&options.CanaryFirst, "canary-first", options.CanaryFirst, "Update the first sorted node InstanceGroup alone as a canary wave before rolling the remaining fleet")
 
 	cmd.Flags().DurationVar(&options.Admin, "admin", options.Admin, "a cluster admin user credential with the specified lifetime")
 	cmd.Flags().DurationVar(&options.ValidationTimeout, "validation-timeout", options.ValidationTimeout, "Maximum time to wait for a cluster to validate")
@@ -377,6 +379,7 @@ func RunRollingUpdateCluster(ctx context.Context, f *util.Factory, out io.Writer
 		ValidationTimeout: options.ValidationTimeout,
 		ValidateCount:     int(options.ValidateCount),
 		DrainTimeout:      options.DrainTimeout,
+		CanaryFirst:       options.CanaryFirst,
 		// TODO should we expose this to the UI?
 		ValidateTickDuration:    30 * time.Second,
 		ValidateSuccessDuration: 10 * time.Second,

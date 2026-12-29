@@ -21,6 +21,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"time"
 
 	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -33,6 +34,7 @@ import (
 	controlplaneapi "k8s.io/kops/clusterapi/controlplane/kops/api/v1beta1"
 	"k8s.io/kops/cmd/kops-controller/controllers"
 	"k8s.io/kops/cmd/kops-controller/pkg/config"
+	pkgcontrollers "k8s.io/kops/cmd/kops-controller/pkg/controllers"
 	"k8s.io/kops/cmd/kops-controller/pkg/server"
 	"k8s.io/kops/pkg/apis/kops/v1alpha2"
 	"k8s.io/kops/pkg/bootstrap"
@@ -250,6 +252,14 @@ func main() {
 		}
 		clientset = srv.GetClientset()
 		mgr.Add(srv)
+		mgr.Add(&pkgcontrollers.ClusterReconciler{
+			Interval: 60 * time.Second,
+			DryRun:   true,
+			Detect: func(ctx context.Context) ([]pkgcontrollers.DriftItem, error) {
+				_, err := clientset.GetCluster(ctx, opt.ClusterName)
+				return nil, err
+			},
+		})
 	}
 
 	if opt.EnableCloudIPAM {

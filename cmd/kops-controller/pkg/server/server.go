@@ -60,8 +60,11 @@ type Server struct {
 	keystore    *keystore
 	secretStore fi.SecretStore
 
-	clientset simple.Clientset
+	clientset         simple.Clientset
+	regionalEndpoints []RegionalEndpoint
 
+	// regionalEndpoints holds configured multi-region bootstrap endpoints.
+	// Populated when multi-region control-plane HA is enabled.
 	// configBase is the base of the configuration storage.
 	configBase vfs.Path
 
@@ -125,6 +128,11 @@ func NewServer(vfsContext *vfs.VFSContext, opt *config.Options, verifier bootstr
 	server.Handler = recovery(r)
 
 	return s, nil
+}
+
+// ResolvePreferredEndpoint returns the best healthy bootstrap endpoint for localRegion.
+func (s *Server) ResolvePreferredEndpoint(localRegion string) (RegionalEndpoint, error) {
+	return ResolveBootstrapEndpoint(localRegion, s.regionalEndpoints)
 }
 
 func (s *Server) GetClientset() simple.Clientset {
