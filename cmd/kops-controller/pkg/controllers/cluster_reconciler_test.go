@@ -21,6 +21,10 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/kops/pkg/apis/kops"
 )
 
 func TestClusterReconciler_DetectsAndRemediatesDrift(t *testing.T) {
@@ -91,5 +95,29 @@ func TestClusterReconciler_DryRunSkipsRemediationAndBackoffCaps(t *testing.T) {
 	_, _ = r.ReconcileOnce(context.Background())
 	if d := r.NextDelay(); d != 30*time.Second {
 		t.Errorf("after 2 errs NextDelay = %v, want capped 30s", d)
+	}
+}
+
+func TestDetectInstanceGroupMinSizeDrift_SkipsKarpenter(t *testing.T) {
+	igs := []kops.InstanceGroup{
+		{
+			ObjectMeta: metav1.ObjectMeta{Name: "apiserver-us-central1-a"},
+			Spec:       kops.InstanceGroupSpec{MinSize: new(int32(3))},
+		},
+		{
+			ObjectMeta: metav1.ObjectMeta{Name: "xnode-n4-us-central1-a"},
+			Spec: kops.InstanceGroupSpec{
+				Manager: kops.InstanceManagerKarpenter,
+				MinSize: new(int32(10)),
+			},
+		},
+	}
+	nodes := []corev1.Node{
+		{ObjectMeta: metav1.ObjectMeta{Name: "n1", Labels: map[string]string{"kops.k8s.io/instancegroup": "apiserver-us-central1-a"}}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "n2", Labels: map[string]string{"kops.k8s.io/instancegroup": "apiserver-us-central1-a"}}},
+	}
+	drift := DetectInstanceGroupMinSizeDrift(igs, nodes)
+	if len(drift) != 1 || drift[0].Resource != "InstanceGroup/apiserver-us-central1-a" || drift[0].Observed != "2" {
+		t.Fatalf("unexpected drift = %+v", drift)
 	}
 }

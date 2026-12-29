@@ -21,6 +21,9 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/kops/pkg/apis/kops"
 )
 
 // DriftItem describes a single detected divergence between desired kOps
@@ -126,6 +129,35 @@ func (r *ClusterReconciler) Stats() (reconciles int, remediated int, lastErr err
 
 // NeedLeaderElection ensures only the active kops-controller leader runs continuous reconciliation.
 func (r *ClusterReconciler) NeedLeaderElection() bool { return true }
+
+// DetectInstanceGroupMinSizeDrift compares desired InstanceGroup.spec.minSize
+// against live corev1.Node counts per kops.k8s.io/instancegroup label.
+// Karpenter-managed InstanceGroups are skipped because they scale dynamically via NodeClaims.
+func DetectInstanceGroupMinSizeDrift(igs []kops.InstanceGroup, nodes []corev1.Node) []DriftItem {
+	counts := make(map[string]int32, len(igs))
+	for i := range nodes {
+		if ig := nodes[i].Labels["kops.k8s.io/instancegroup"]; ig != "" {
+			counts[ig]++
+		}
+	}
+	var drift []DriftItem
+	for i := range igs {
+		ig := &igs[i]
+		if ig.Spec.Manager == kops.InstanceManagerKarpenter || ig.Spec.MinSize == nil {
+			continue
+		}
+		obs := counts[ig.Name]
+		if obs < *ig.Spec.MinSize {
+			drift = append(drift, DriftItem{
+				Resource: "InstanceGroup/" + ig.Name,
+				Field:    "spec.minSize",
+				Desired:  fmt.Sprintf("%d", *ig.Spec.MinSize),
+				Observed: fmt.Sprintf("%d", obs),
+			})
+		}
+	}
+	return drift
+}
 
 // Start implements controller-runtime's manager.Runnable loop.
 func (r *ClusterReconciler) Start(ctx context.Context) error {

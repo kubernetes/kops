@@ -269,29 +269,9 @@ func main() {
 				if err := mgr.GetClient().List(ctx, &nodes); err != nil {
 					return nil, err
 				}
-				counts := make(map[string]int32, len(igs.Items))
-				for i := range nodes.Items {
-					if ig := nodes.Items[i].Labels["kops.k8s.io/instancegroup"]; ig != "" {
-						counts[ig]++
-					}
-				}
-				var drift []pkgcontrollers.DriftItem
-				for i := range igs.Items {
-					ig := &igs.Items[i]
-					if ig.Spec.MinSize == nil {
-						continue
-					}
-					obs := counts[ig.Name]
-					if obs < *ig.Spec.MinSize {
-						item := pkgcontrollers.DriftItem{
-							Resource: "InstanceGroup/" + ig.Name,
-							Field:    "spec.minSize",
-							Desired:  fmt.Sprintf("%d", *ig.Spec.MinSize),
-							Observed: fmt.Sprintf("%d", obs),
-						}
-						klog.Warningf("ClusterReconciler drift: %s %s desired=%s observed=%s", item.Resource, item.Field, item.Desired, item.Observed)
-						drift = append(drift, item)
-					}
+				drift := pkgcontrollers.DetectInstanceGroupMinSizeDrift(igs.Items, nodes.Items)
+				for _, item := range drift {
+					klog.Warningf("ClusterReconciler drift: %s %s desired=%s observed=%s", item.Resource, item.Field, item.Desired, item.Observed)
 				}
 				return drift, nil
 			},

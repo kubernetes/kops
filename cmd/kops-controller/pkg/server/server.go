@@ -19,15 +19,14 @@ package server
 import (
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"hash/fnv"
 	"io"
 	"net/http"
 	"runtime/debug"
+	"strconv"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -62,6 +61,9 @@ type Server struct {
 
 	clientset         simple.Clientset
 	regionalEndpoints []RegionalEndpoint
+	gate              *bootstrapGate
+	ipLimiter         *ipRateLimiter
+	replayCache       *bootstrap.ReplayCache
 
 	// regionalEndpoints holds configured multi-region bootstrap endpoints.
 	// Populated when multi-region control-plane HA is enabled.
@@ -91,6 +93,9 @@ func NewServer(vfsContext *vfs.VFSContext, opt *config.Options, verifier bootstr
 		server:         server,
 		verifier:       verifier,
 		uncachedClient: uncachedClient,
+		gate:           newBootstrapGate(defaultMaxConcurrentBootstraps, defaultMaxBootstrapQueueWait),
+		ipLimiter:      newIPRateLimiter(defaultPerIPBootstrapQPS, defaultPerIPBootstrapBurst),
+		replayCache:    bootstrap.NewReplayCache(10*time.Minute, 0),
 	}
 
 	configBase, err := vfsContext.BuildVfsPath(opt.ConfigBase)
@@ -150,6 +155,17 @@ func (s *Server) ResolvePreferredEndpoint(localRegion string) (RegionalEndpoint,
 }
 
 func (s *Server) bootstrapEndpoint(w http.ResponseWriter, req *http.Request) {
+	if s.ipLimiter != nil && !s.ipLimiter.Allow(req.RemoteAddr) {
+		w.Header().Set("Retry-After", strconv.Itoa(jitteredRetryAfterSeconds(1, 5)))
+		http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
+		return
+	}
+	if s.verifier != nil {
+		if _, err := s.verifier.VerifyToken(req.Context(), req, req.Header.Get("Authorization"), nil); err != nil {
+			http.Error(w, "failed to verify token", http.StatusForbidden)
+			return
+		}
+	}
 	region := req.URL.Query().Get("region")
 	ep, err := s.ResolvePreferredEndpoint(region)
 	if err != nil {
@@ -194,6 +210,26 @@ func healthCheck(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) bootstrap(w http.ResponseWriter, r *http.Request) {
+	requestID := newRequestID()
+	w.Header().Set("X-Request-Id", requestID)
+
+	if s.ipLimiter != nil && !s.ipLimiter.Allow(r.RemoteAddr) {
+		w.Header().Set("Retry-After", strconv.Itoa(jitteredRetryAfterSeconds(1, 5)))
+		emitAuditEvent(auditEvent{RequestID: requestID, Event: "bootstrap", Outcome: "rejected", Reason: "ip_rate_limit", RemoteAddr: r.RemoteAddr})
+		http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
+		return
+	}
+	if s.gate != nil {
+		release, ok := s.gate.Acquire(r.Context())
+		if !ok {
+			w.Header().Set("Retry-After", strconv.Itoa(jitteredRetryAfterSeconds(1, 5)))
+			emitAuditEvent(auditEvent{RequestID: requestID, Event: "bootstrap", Outcome: "rejected", Reason: "concurrency_limit", RemoteAddr: r.RemoteAddr})
+			http.Error(w, "server busy", http.StatusTooManyRequests)
+			return
+		}
+		defer release()
+	}
+
 	if r.Body == nil {
 		klog.Infof("bootstrap %s no body", r.RemoteAddr)
 		w.WriteHeader(http.StatusBadRequest)
@@ -221,8 +257,17 @@ func (s *Server) bootstrap(w http.ResponseWriter, r *http.Request) {
 		klog.Infof("bootstrap %s verify err: %v", r.RemoteAddr, err)
 		w.WriteHeader(http.StatusForbidden)
 		// don't return the error; this allows us to have richer errors without security implications
+		emitAuditEvent(auditEvent{RequestID: requestID, Event: "bootstrap", Outcome: "denied", Reason: "verify_failed", RemoteAddr: r.RemoteAddr})
 		_, _ = w.Write([]byte("failed to verify token"))
 		return
+	}
+	if s.replayCache != nil && id.ReplayKey != "" {
+		if !s.replayCache.CheckAndMark(id.ReplayKey) {
+			emitAuditEvent(auditEvent{RequestID: requestID, Event: "bootstrap", Outcome: "denied", Reason: "replay_detected", RemoteAddr: r.RemoteAddr, NodeName: id.NodeName})
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte("replayed token"))
+			return
+		}
 	}
 
 	// Once the node is registered, we don't allow further registrations, this protects against a pod or escaped workload attempting to impersonate the node.
@@ -315,22 +360,16 @@ func (s *Server) bootstrap(w http.ResponseWriter, r *http.Request) {
 		resp.Certs[name] = cert
 	}
 
+	emitAuditEvent(auditEvent{RequestID: requestID, Event: "bootstrap", Outcome: "success", RemoteAddr: r.RemoteAddr, NodeName: id.NodeName, InstanceGroup: id.InstanceGroupName})
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(resp)
 	klog.Infof("bootstrap %s (req.includeNodeConfig: %t, req.certs.#: %d, req.keypairs.#: %d) success", r.RemoteAddr, req.IncludeNodeConfig, len(req.Certs), len(req.KeypairIDs))
 }
 
 func (s *Server) issueCert(ctx context.Context, name string, pubKey string, id *bootstrap.VerifyResult, validHours uint32, keypairIDs map[string]string) (string, error) {
-	block, _ := pem.Decode([]byte(pubKey))
-	if block == nil {
-		return "", fmt.Errorf("decoding pem public key")
-	}
-	if block.Type != "RSA PUBLIC KEY" {
-		return "", fmt.Errorf("unexpected key type %q", block.Type)
-	}
-	key, err := x509.ParsePKIXPublicKey(block.Bytes)
+	key, err := parsePublicKeyOrCSR(pubKey)
 	if err != nil {
-		return "", fmt.Errorf("parsing key: %v", err)
+		return "", err
 	}
 
 	issueReq := &pki.IssueCertRequest{
@@ -382,6 +421,9 @@ func (s *Server) issueCert(ctx context.Context, name string, pubKey string, id *
 	cert, _, _, err := pki.IssueCert(ctx, issueReq, s.keystore)
 	if err != nil {
 		return "", fmt.Errorf("issuing certificate: %v", err)
+	}
+	if err := lintIssuedCertificate(cert.Certificate, issueReq); err != nil {
+		return "", fmt.Errorf("certificate lint failed: %w", err)
 	}
 
 	return cert.AsString()
