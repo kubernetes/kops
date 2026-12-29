@@ -59,6 +59,12 @@ func ApplyProfileClusterSpec(profile string, cluster *api.Cluster) error {
 	if profile != ClusterProfileProduction {
 		return nil
 	}
+	if cluster.Annotations == nil {
+		cluster.Annotations = map[string]string{}
+	}
+	if _, ok := cluster.Annotations["kops.k8s.io/etcd-guardrails"]; !ok {
+		cluster.Annotations["kops.k8s.io/etcd-guardrails"] = "true"
+	}
 	if cluster.Spec.KubeAPIServer == nil {
 		cluster.Spec.KubeAPIServer = &api.KubeAPIServerConfig{}
 	}

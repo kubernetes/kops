@@ -21,6 +21,8 @@ import (
 )
 
 const (
+	// AnnotationEtcdGuardrails enables default 8 GiB quota and periodic auto-compaction env vars.
+	AnnotationEtcdGuardrails = "kops.k8s.io/etcd-guardrails"
 	// DefaultEtcdQuotaBackendBytes sets an 8 GiB backend quota instead of etcd's 2 GiB default.
 	DefaultEtcdQuotaBackendBytes = "8589934592"
 	// DefaultEtcdAutoCompactionMode enables periodic MVCC compaction.
