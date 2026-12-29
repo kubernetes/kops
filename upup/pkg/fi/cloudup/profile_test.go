@@ -47,7 +47,7 @@ func TestApplyProfileOptions_PreservesExplicitOverrides(t *testing.T) {
 		Profile:            ClusterProfileProduction,
 		Topology:           api.TopologyPublic,
 		Networking:         "calico",
-		EncryptEtcdStorage: fi.PtrTo(false),
+		EncryptEtcdStorage: new(false),
 	}
 	if err := ApplyProfileOptions(opt); err != nil {
 		t.Fatalf("unexpected error: %v", err)

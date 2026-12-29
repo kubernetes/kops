@@ -20,7 +20,6 @@ import (
 	"fmt"
 
 	api "k8s.io/kops/pkg/apis/kops"
-	"k8s.io/kops/upup/pkg/fi"
 )
 
 const (
@@ -46,7 +45,7 @@ func ApplyProfileOptions(opt *NewClusterOptions) error {
 			opt.Authorization = "RBAC"
 		}
 		if opt.EncryptEtcdStorage == nil {
-			opt.EncryptEtcdStorage = fi.PtrTo(true)
+			opt.EncryptEtcdStorage = new(true)
 		}
 		return nil
 	default:
@@ -64,29 +63,29 @@ func ApplyProfileClusterSpec(profile string, cluster *api.Cluster) error {
 		cluster.Spec.KubeAPIServer = &api.KubeAPIServerConfig{}
 	}
 	if cluster.Spec.KubeAPIServer.AnonymousAuth == nil {
-		cluster.Spec.KubeAPIServer.AnonymousAuth = fi.PtrTo(false)
+		cluster.Spec.KubeAPIServer.AnonymousAuth = new(false)
 	}
 	if cluster.Spec.Kubelet == nil {
 		cluster.Spec.Kubelet = &api.KubeletConfigSpec{}
 	}
 	if cluster.Spec.Kubelet.AnonymousAuth == nil {
-		cluster.Spec.Kubelet.AnonymousAuth = fi.PtrTo(false)
+		cluster.Spec.Kubelet.AnonymousAuth = new(false)
 	}
 	if cluster.Spec.NodeProblemDetector == nil {
 		cluster.Spec.NodeProblemDetector = &api.NodeProblemDetectorConfig{
-			Enabled: fi.PtrTo(true),
+			Enabled: new(true),
 		}
 	} else if cluster.Spec.NodeProblemDetector.Enabled == nil {
-		cluster.Spec.NodeProblemDetector.Enabled = fi.PtrTo(true)
+		cluster.Spec.NodeProblemDetector.Enabled = new(true)
 	}
 	if cluster.Spec.Networking.Cilium != nil {
 		if cluster.Spec.Networking.Cilium.EnableBPFMasquerade == nil {
-			cluster.Spec.Networking.Cilium.EnableBPFMasquerade = fi.PtrTo(true)
+			cluster.Spec.Networking.Cilium.EnableBPFMasquerade = new(true)
 		}
 	}
 	if cluster.Spec.CloudProvider.GCE != nil {
 		if cluster.Spec.CloudProvider.GCE.UseStartupScript == nil {
-			cluster.Spec.CloudProvider.GCE.UseStartupScript = fi.PtrTo(false)
+			cluster.Spec.CloudProvider.GCE.UseStartupScript = new(false)
 		}
 	}
 	return nil
