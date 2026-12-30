@@ -95,6 +95,10 @@ func (t *Tester) setSkipRegexFlag() error {
 		}
 	} else if networking.KubeRouter != nil {
 		skipRegex += "|should set TCP CLOSE_WAIT timeout|should check kube-proxy urls"
+		if k8sVersion.Minor >= 38 {
+			// The tests use a 15s affinity timeout since k8s 1.38; IPVS enforces a 120s minimum.
+			skipRegex += "|Services.should.have.session.affinity.timeout.work"
+		}
 	} else if networking.Kubenet != nil {
 		skipRegex += "|Services.*affinity"
 	}
