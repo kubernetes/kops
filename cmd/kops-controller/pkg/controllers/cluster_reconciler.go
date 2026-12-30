@@ -143,7 +143,7 @@ func DetectInstanceGroupMinSizeDrift(igs []kops.InstanceGroup, nodes []corev1.No
 	var drift []DriftItem
 	for i := range igs {
 		ig := &igs[i]
-		if ig.Spec.Manager == kops.InstanceManagerKarpenter || ig.Spec.MinSize == nil {
+		if ig.Spec.Manager == kops.InstanceManagerKarpenter || ig.Spec.Role == kops.InstanceGroupRoleBastion || ig.Spec.MinSize == nil {
 			continue
 		}
 		obs := counts[ig.Name]
@@ -205,7 +205,9 @@ func CapDriftItems(items []DriftItem, maxItems int) []DriftItem {
 // Start implements controller-runtime's manager.Runnable loop.
 func (r *ClusterReconciler) Start(ctx context.Context) error {
 	for {
-		_, _ = r.ReconcileOnce(ctx)
+		if _, err := r.ReconcileOnce(ctx); err != nil {
+			klog.Warningf("cluster reconciler cycle failed: %v", err)
+		}
 		timer := time.NewTimer(r.NextDelay())
 		select {
 		case <-ctx.Done():
