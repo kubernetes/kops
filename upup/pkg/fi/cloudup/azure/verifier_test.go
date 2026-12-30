@@ -20,15 +20,19 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/base64"
+	"errors"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"k8s.io/kops/upup/pkg/fi/cloudup/azure/azuremetadata"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	compute "github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v7"
+	network "github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork/v7"
 	"k8s.io/kops/pkg/bootstrap"
 )
 
@@ -202,6 +206,50 @@ func TestExtractNodeIdentity(t *testing.T) {
 			}
 			if nodeName != "nodes000000" || igName != "nodes" {
 				t.Fatalf("got node %q, instance group %q", nodeName, igName)
+			}
+		})
+	}
+}
+
+func TestGetVMSSNetworkInterface(t *testing.T) {
+	notFound := &azcore.ResponseError{StatusCode: http.StatusNotFound}
+	throttled := &azcore.ResponseError{StatusCode: http.StatusTooManyRequests}
+	tests := []struct {
+		name      string
+		nics      map[string]error
+		wantNIC   string
+		wantCalls []string
+		wantError error
+	}{
+		{name: "current name", nics: map[string]error{"vmss": nil}, wantNIC: "vmss", wantCalls: []string{"vmss"}},
+		{name: "legacy name", nics: map[string]error{"vmss": notFound, "vmss-netconfig": nil}, wantNIC: "vmss-netconfig", wantCalls: []string{"vmss", "vmss-netconfig"}},
+		{name: "neither name", nics: map[string]error{"vmss": notFound, "vmss-netconfig": notFound}, wantCalls: []string{"vmss", "vmss-netconfig"}, wantError: notFound},
+		{name: "other error", nics: map[string]error{"vmss": throttled}, wantCalls: []string{"vmss"}, wantError: throttled},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls []string
+			ni, err := getVMSSNetworkInterface("vmss", func(nicName string) (network.Interface, error) {
+				calls = append(calls, nicName)
+				if err := tc.nics[nicName]; err != nil {
+					return network.Interface{}, err
+				}
+				return network.Interface{Name: to.Ptr(nicName)}, nil
+			})
+			if strings.Join(calls, ",") != strings.Join(tc.wantCalls, ",") {
+				t.Errorf("calls = %v, want %v", calls, tc.wantCalls)
+			}
+			if tc.wantError != nil {
+				if !errors.Is(err, tc.wantError) {
+					t.Errorf("error = %v, want %v", err, tc.wantError)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if ni.Name == nil || *ni.Name != tc.wantNIC {
+				t.Errorf("network interface = %v, want %q", ni.Name, tc.wantNIC)
 			}
 		})
 	}

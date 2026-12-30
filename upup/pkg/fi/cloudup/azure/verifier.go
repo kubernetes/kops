@@ -18,12 +18,14 @@ package azure
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	compute "github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v7"
@@ -199,11 +201,14 @@ func (a azureVerifier) VerifyToken(ctx context.Context, rawRequest *http.Request
 		}
 
 		// Collect private IP addresses from the VMSS VM's network interface.
-		ni, err := a.client.nisClient.GetVirtualMachineScaleSetNetworkInterface(ctx, a.client.resourceGroup, vmssName, vmssIndex, vmssName, nil)
+		ni, err := getVMSSNetworkInterface(vmssName, func(nicName string) (network.Interface, error) {
+			resp, err := a.client.nisClient.GetVirtualMachineScaleSetNetworkInterface(ctx, a.client.resourceGroup, vmssName, vmssIndex, nicName, nil)
+			return resp.Interface, err
+		})
 		if err != nil {
 			return nil, fmt.Errorf("getting info for %s network interface: %w", desc, err)
 		}
-		addrs, challengeEndpoints, err = privateIPEndpoints(ni.Interface, desc)
+		addrs, challengeEndpoints, err = privateIPEndpoints(ni, desc)
 		if err != nil {
 			return nil, err
 		}
@@ -260,6 +265,20 @@ func extractNodeIdentity(data *attestedData, desc string, apiVMID *string, osPro
 	klog.V(4).Infof("Azure verifier for %s resolved identity: node=%q instanceGroup=%q", desc, nodeName, *igNameTag)
 
 	return nodeName, *igNameTag, nil
+}
+
+// legacyVMSSNetworkConfigSuffix is the VMSS network configuration name suffix used by kOps 1.33 and older.
+const legacyVMSSNetworkConfigSuffix = "-netconfig"
+
+// getVMSSNetworkInterface looks up a VMSS VM network interface by the VMSS name, falling back to the legacy
+// "<vmss>-netconfig" name: Azure does not allow renaming it on a VMSS that has instances.
+func getVMSSNetworkInterface(vmssName string, get func(nicName string) (network.Interface, error)) (network.Interface, error) {
+	ni, err := get(vmssName)
+	var respErr *azcore.ResponseError
+	if errors.As(err, &respErr) && respErr.StatusCode == http.StatusNotFound {
+		return get(vmssName + legacyVMSSNetworkConfigSuffix)
+	}
+	return ni, err
 }
 
 // privateIPEndpoints collects the private IP addresses and nodeup challenge endpoints from a
