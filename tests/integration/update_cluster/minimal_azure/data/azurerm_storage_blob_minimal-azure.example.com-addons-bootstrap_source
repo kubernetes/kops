@@ -147,7 +147,7 @@ spec:
       k8s-addon: azure-cloud-config.addons.k8s.io
   - id: k8s-1.31
     manifest: azure-cloud-controller.addons.k8s.io/k8s-1.31.yaml
-    manifestHash: ca72b9bdcaad9fd75fa1437cad7fc9c1ca500d1f50cdfe6c56d8933cf8725241
+    manifestHash: 10f80a2dccf648ee182e7007da3d45985441d6e80effef8eb2cc6cc743066206
     name: azure-cloud-controller.addons.k8s.io
     selector:
       k8s-addon: azure-cloud-controller.addons.k8s.io

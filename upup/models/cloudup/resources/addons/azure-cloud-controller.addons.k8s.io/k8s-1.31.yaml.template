@@ -213,7 +213,7 @@ spec:
         - --cloud-config-secret-name=azure-cloud-provider
         - --cloud-provider=azure
         - --cluster-cidr={{ .Networking.PodCIDR }}
-        - --cluster-name={{ ClusterName }}
+        - --cluster-name={{ or .ExternalCloudControllerManager.ClusterName ClusterName }}
         - --configure-cloud-routes={{ WithDefaultBool .ExternalCloudControllerManager.ConfigureCloudRoutes
           false }}
         - --controllers=*,-cloud-node
