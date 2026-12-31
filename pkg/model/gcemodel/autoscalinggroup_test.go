@@ -26,6 +26,7 @@ import (
 	"k8s.io/kops/pkg/apis/kops"
 	"k8s.io/kops/pkg/model"
 	"k8s.io/kops/pkg/model/iam"
+	nodeidentitygce "k8s.io/kops/pkg/nodeidentity/gce"
 	"k8s.io/kops/pkg/testutils"
 	"k8s.io/kops/upup/pkg/fi"
 	"k8s.io/kops/upup/pkg/fi/cloudup/gcetasks"
@@ -192,6 +193,44 @@ func TestBuildAutoscalerEnvVars(t *testing.T) {
 	}
 }
 
+func buildTestInstanceTemplate(t *testing.T, ig *kops.InstanceGroup) *gcetasks.InstanceTemplate {
+	t.Helper()
+	cluster := testutils.BuildMinimalClusterGCE("minimal-gce.example.com", "testproject")
+	cluster.Spec.Networking.Subnets = []kops.ClusterSubnetSpec{
+		{Name: "us-central1", Region: "us-central1", Type: kops.SubnetTypePublic},
+	}
+	kopsCtx := &model.KopsModelContext{
+		IAMModelContext:   iam.IAMModelContext{Cluster: cluster},
+		AllInstanceGroups: []*kops.InstanceGroup{ig},
+		InstanceGroups:    []*kops.InstanceGroup{ig},
+	}
+	b := &AutoscalingGroupModelBuilder{
+		GCEModelContext: &GCEModelContext{
+			ProjectID:        "testproject",
+			KopsModelContext: kopsCtx,
+		},
+		BootstrapScriptBuilder: &model.BootstrapScriptBuilder{
+			KopsModelContext: kopsCtx,
+			Lifecycle:        fi.LifecycleSync,
+		},
+		Lifecycle: fi.LifecycleSync,
+	}
+	c := &fi.CloudupModelBuilderContext{Tasks: map[string]fi.CloudupTask{}}
+	for _, kp := range model.KeypairNamesForInstanceGroup(cluster, ig) {
+		c.Tasks["Keypair/"+kp] = &fitasks.Keypair{Name: new(kp)}
+	}
+	if err := b.Build(c); err != nil {
+		t.Fatalf("Build error: %v", err)
+	}
+	for _, task := range c.Tasks {
+		if it, ok := task.(*gcetasks.InstanceTemplate); ok {
+			return it
+		}
+	}
+	t.Fatalf("expected InstanceTemplate task")
+	return nil
+}
+
 func TestBuildInstanceTemplateNestedVirtualization(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -205,10 +244,6 @@ func TestBuildInstanceTemplateNestedVirtualization(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			cluster := testutils.BuildMinimalClusterGCE("minimal-gce.example.com", "testproject")
-			cluster.Spec.Networking.Subnets = []kops.ClusterSubnetSpec{
-				{Name: "us-central1", Region: "us-central1", Type: kops.SubnetTypePublic},
-			}
 			ig := &kops.InstanceGroup{
 				ObjectMeta: metav1.ObjectMeta{Name: "nodes"},
 				Spec: kops.InstanceGroupSpec{
@@ -222,40 +257,54 @@ func TestBuildInstanceTemplateNestedVirtualization(t *testing.T) {
 					NestedVirtualization: tc.nestedVirt,
 				},
 			}
-			kopsCtx := &model.KopsModelContext{
-				IAMModelContext:   iam.IAMModelContext{Cluster: cluster},
-				AllInstanceGroups: []*kops.InstanceGroup{ig},
-				InstanceGroups:    []*kops.InstanceGroup{ig},
-			}
-			b := &AutoscalingGroupModelBuilder{
-				GCEModelContext: &GCEModelContext{
-					ProjectID:        "testproject",
-					KopsModelContext: kopsCtx,
-				},
-				BootstrapScriptBuilder: &model.BootstrapScriptBuilder{
-					KopsModelContext: kopsCtx,
-					Lifecycle:        fi.LifecycleSync,
-				},
-				Lifecycle: fi.LifecycleSync,
-			}
-			c := &fi.CloudupModelBuilderContext{Tasks: map[string]fi.CloudupTask{}}
-			for _, kp := range model.KeypairNamesForInstanceGroup(cluster, ig) {
-				c.Tasks["Keypair/"+kp] = &fitasks.Keypair{Name: new(kp)}
-			}
-			if err := b.Build(c); err != nil {
-				t.Fatalf("Build error: %v", err)
-			}
-			var found *gcetasks.InstanceTemplate
-			for _, task := range c.Tasks {
-				if it, ok := task.(*gcetasks.InstanceTemplate); ok {
-					found = it
-					break
-				}
-			}
-			if found == nil {
-				t.Fatalf("expected InstanceTemplate task")
-			}
+			found := buildTestInstanceTemplate(t, ig)
 			assert.Equal(t, tc.want, found.EnableNestedVirtualization)
+		})
+	}
+}
+
+func TestBuildInstanceTemplateNodeLabels(t *testing.T) {
+	cases := []struct {
+		name   string
+		labels map[string]string
+		want   string
+	}{
+		{name: "empty"},
+		{
+			name:   "sorted json",
+			labels: map[string]string{"kops.k8s.io/kata": "1", "a": "b"},
+			want:   `{"a":"b","kops.k8s.io/kata":"1"}`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ig := &kops.InstanceGroup{
+				ObjectMeta: metav1.ObjectMeta{Name: "nodes"},
+				Spec: kops.InstanceGroupSpec{
+					Role:        kops.InstanceGroupRoleNode,
+					MachineType: "n2-standard-4",
+					Image:       "ubuntu-os-cloud/ubuntu-2404-noble-amd64-v20240423",
+					MinSize:     new(int32(1)),
+					MaxSize:     new(int32(2)),
+					Subnets:     []string{"us-central1"},
+					Zones:       []string{"us-central1-a"},
+					NodeLabels:  tc.labels,
+				},
+			}
+			found := buildTestInstanceTemplate(t, ig)
+			res, ok := found.Metadata[nodeidentitygce.MetadataKeyNodeLabels]
+			if tc.want == "" {
+				assert.False(t, ok, "expected %s metadata to be omitted", nodeidentitygce.MetadataKeyNodeLabels)
+				return
+			}
+			if !assert.True(t, ok, "expected %s metadata to be set", nodeidentitygce.MetadataKeyNodeLabels) {
+				return
+			}
+			got, err := fi.ResourceAsString(res)
+			if assert.NoError(t, err) {
+				assert.Equal(t, tc.want, got)
+			}
 		})
 	}
 }

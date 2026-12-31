@@ -20,6 +20,7 @@ import (
 	"reflect"
 	"testing"
 
+	compute "google.golang.org/api/compute/v1"
 	"k8s.io/kops/pkg/apis/kops"
 	"k8s.io/kops/pkg/nodelabels"
 	"k8s.io/kops/upup/pkg/fi/cloudup/gce"
@@ -130,5 +131,76 @@ func TestNodeLabelsForTagsCoversEveryRole(t *testing.T) {
 		if len(labels) == 0 {
 			t.Errorf("role %q produces no node label", role)
 		}
+	}
+}
+
+func TestNodeLabelsFromMetadata(t *testing.T) {
+	metadataWith := func(raw string) *compute.Metadata {
+		return &compute.Metadata{
+			Items: []*compute.MetadataItems{
+				{Key: MetadataKeyNodeLabels, Value: new(raw)},
+			},
+		}
+	}
+
+	tests := []struct {
+		name    string
+		md      *compute.Metadata
+		want    map[string]string
+		wantErr bool
+	}{
+		{
+			name: "nil metadata",
+		},
+		{
+			name: "absent key",
+			md:   &compute.Metadata{Items: []*compute.MetadataItems{{Key: MetadataKeyInstanceGroupName, Value: new("nodes")}}},
+		},
+		{
+			name: "empty value",
+			md:   metadataWith(""),
+		},
+		{
+			name: "empty object",
+			md:   metadataWith("{}"),
+		},
+		{
+			name: "valid labels with slash prefix",
+			md:   metadataWith(`{"kops.k8s.io/kata":"1","example.com/team":"platform"}`),
+			want: map[string]string{
+				"kops.k8s.io/kata": "1",
+				"example.com/team": "platform",
+			},
+		},
+		{
+			name: "strips managed role labels",
+			md:   metadataWith(`{"kops.k8s.io/gvisor":"1","node-role.kubernetes.io/control-plane":"","node-role.kubernetes.io/etcd":""}`),
+			want: map[string]string{
+				"kops.k8s.io/gvisor": "1",
+			},
+		},
+		{
+			name:    "invalid json",
+			md:      metadataWith(`{not-json`),
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := nodeLabelsFromMetadata(tc.md)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error, got nil (labels=%v)", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("nodeLabelsFromMetadata() = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
