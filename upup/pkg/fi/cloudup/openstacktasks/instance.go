@@ -450,6 +450,10 @@ func includeBootVolumeOptions(t *openstack.OpenstackAPITarget, e *Instance, opts
 		blockDevice.VolumeSize = int(i)
 	}
 
+	if v := e.Metadata[openstack.BOOT_VOLUME_TYPE]; v != "" {
+		blockDevice.VolumeType = v
+	}
+
 	opts.BlockDevice = []servers.BlockDevice{blockDevice}
 	return opts, nil
 }

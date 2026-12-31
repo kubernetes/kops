@@ -594,6 +594,7 @@ metadata:
   annotations:
     openstack.kops.io/osVolumeBoot: enabled
     openstack.kops.io/osVolumeSize: "15" # In gigabytes
+    openstack.kops.io/osVolumeType: ssd # Optional, defaults to the cloud's default volume type
 spec:
   detailedInstanceMonitoring: true
   machineType: t2.medium
@@ -602,7 +603,7 @@ spec:
   role: Node
 ```
 
-If `openstack.kops.io/osVolumeSize` is not set it will default to the minimum disk specified by the image.
+If `openstack.kops.io/osVolumeSize` is not set it will default to the minimum disk specified by the image. If `openstack.kops.io/osVolumeType` is not set the root volume uses the cloud's default volume type; setting it requires OpenStack Compute API microversion 2.67 or later.
 # Working with InstanceGroups
 
 The kOps InstanceGroup is a declarative model of a group of nodes. By modifying the object, you

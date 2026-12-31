@@ -18,8 +18,11 @@ package openstack
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gophercloud/gophercloud/v2/openstack/compute/v2/flavors"
@@ -43,6 +46,7 @@ const (
 	OS_ANNOTATION             = "openstack.kops.io/"
 	BOOT_FROM_VOLUME          = "osVolumeBoot"
 	BOOT_VOLUME_SIZE          = "osVolumeSize"
+	BOOT_VOLUME_TYPE          = "osVolumeType"
 	SERVER_GROUP_AFFINITY     = "serverGroupAffinity"
 	ALLOWED_ADDRESS_PAIR      = "allowedAddressPair"
 	SERVER_GROUP_NAME         = "serverGroupName"
@@ -97,11 +101,16 @@ func waitForStatusActive(c OpenstackCloud, serverID string, timeout *time.Durati
 }
 
 func createInstance(c OpenstackCloud, opt servers.CreateOptsBuilder, schedulerHints servers.SchedulerHintOptsBuilder, portID string) (*servers.Server, error) {
+	computeClient, err := serverCreateClient(c.ComputeClient(), opt)
+	if err != nil {
+		return nil, err
+	}
+
 	var server *servers.Server
 
 	done, err := vfs.RetryWithBackoff(writeBackoff, func() (bool, error) {
 
-		v, err := servers.Create(context.TODO(), c.ComputeClient(), opt, schedulerHints).Extract()
+		v, err := servers.Create(context.TODO(), computeClient, opt, schedulerHints).Extract()
 		if err != nil {
 			if IsPortInUse(err) && portID != "" {
 				port, err := c.GetPort(portID)
@@ -138,6 +147,93 @@ func createInstance(c OpenstackCloud, opt servers.CreateOptsBuilder, schedulerHi
 	} else {
 		return server, wait.ErrWaitTimeout
 	}
+}
+
+// volumeTypeMicroversion is the first Compute API microversion that accepts
+// volume_type in a block device mapping.
+const volumeTypeMicroversion = "2.67"
+
+// serverCreateClient returns the compute client for creating a server from opt.
+// A block device mapping that sets volume_type needs Compute API microversion
+// 2.67. The shared client keeps its own microversion, because later
+// microversions change other requests (2.64 changes the server group schema), so
+// such a request gets a copy of the client at 2.67.
+func serverCreateClient(client *gophercloud.ServiceClient, opt servers.CreateOptsBuilder) (*gophercloud.ServiceClient, error) {
+	needsVolumeType, err := requestsBlockDeviceVolumeType(opt)
+	if err != nil {
+		return nil, fmt.Errorf("error building server create request: %w", err)
+	}
+	if !needsVolumeType || microversionAtLeast(client.Microversion, volumeTypeMicroversion) {
+		return client, nil
+	}
+
+	scoped := *client
+	scoped.Microversion = volumeTypeMicroversion
+	return &scoped, nil
+}
+
+// requestsBlockDeviceVolumeType reports whether the server create request built
+// from opt sets volume_type on a block device mapping.
+func requestsBlockDeviceVolumeType(opt servers.CreateOptsBuilder) (bool, error) {
+	body, err := opt.ToServerCreateMap()
+	if err != nil {
+		return false, err
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return false, err
+	}
+
+	var request struct {
+		Server struct {
+			BlockDevices []struct {
+				VolumeType string `json:"volume_type"`
+			} `json:"block_device_mapping_v2"`
+		} `json:"server"`
+	}
+	if err := json.Unmarshal(raw, &request); err != nil {
+		return false, err
+	}
+
+	for _, blockDevice := range request.Server.BlockDevices {
+		if blockDevice.VolumeType != "" {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// microversionAtLeast reports whether the microversion have is at least want.
+// "latest" satisfies any microversion; an empty or malformed have does not.
+func microversionAtLeast(have, want string) bool {
+	if have == "latest" {
+		return true
+	}
+	haveMajor, haveMinor, ok := parseMicroversion(have)
+	if !ok {
+		return false
+	}
+	wantMajor, wantMinor, ok := parseMicroversion(want)
+	if !ok {
+		return false
+	}
+	return haveMajor > wantMajor || (haveMajor == wantMajor && haveMinor >= wantMinor)
+}
+
+func parseMicroversion(v string) (int, int, bool) {
+	majorText, minorText, found := strings.Cut(v, ".")
+	if !found {
+		return 0, 0, false
+	}
+	major, err := strconv.Atoi(majorText)
+	if err != nil {
+		return 0, 0, false
+	}
+	minor, err := strconv.Atoi(minorText)
+	if err != nil {
+		return 0, 0, false
+	}
+	return major, minor, true
 }
 
 func (c *openstackCloud) ListServerFloatingIPs(instanceID string) ([]*string, error) {
