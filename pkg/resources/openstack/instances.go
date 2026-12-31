@@ -17,6 +17,8 @@ limitations under the License.
 package openstack
 
 import (
+	"slices"
+
 	"github.com/gophercloud/gophercloud/v2/openstack/compute/v2/servers"
 	"k8s.io/kops/pkg/resources"
 	"k8s.io/kops/upup/pkg/fi"
@@ -45,9 +47,11 @@ func (os *clusterDiscoveryOS) ListInstances() ([]*resources.Resource, error) {
 			resourceTrackers = append(resourceTrackers, floatingIPs...)
 
 			resourceTracker := &resources.Resource{
-				Name: instance.Name,
-				ID:   instance.ID,
-				Type: typeInstance,
+				Name:   instance.Name,
+				ID:     instance.ID,
+				Type:   typeInstance,
+				Dumper: dumpInstance,
+				Obj:    instance,
 				Deleter: func(cloud fi.Cloud, r *resources.Resource) error {
 					return cloud.(openstack.OpenstackCloud).DeleteInstanceWithID(r.ID)
 				},
@@ -56,4 +60,31 @@ func (os *clusterDiscoveryOS) ListInstances() ([]*resources.Resource, error) {
 		}
 	}
 	return resourceTrackers, nil
+}
+
+func dumpInstance(op *resources.DumpOperation, r *resources.Resource) error {
+	server := r.Obj.(servers.Server)
+	i := &resources.Instance{Name: server.ID}
+	if role := server.Metadata["KopsRole"]; role != "" {
+		i.Roles = []string{role}
+	}
+	for network, raw := range server.Addresses {
+		addrs, _ := raw.([]any)
+		for _, addr := range addrs {
+			fields, _ := addr.(map[string]any)
+			ip, _ := fields["addr"].(string)
+			if ip == "" {
+				continue
+			}
+			if fields["OS-EXT-IPS:type"] == "floating" {
+				i.PublicAddresses = append(i.PublicAddresses, ip)
+			} else if network == server.Metadata[openstack.TagKopsNetwork] || server.Metadata[openstack.TagKopsNetwork] == "" {
+				i.PrivateAddresses = append(i.PrivateAddresses, ip)
+			}
+		}
+	}
+	slices.Sort(i.PublicAddresses)
+	slices.Sort(i.PrivateAddresses)
+	op.Dump.Instances = append(op.Dump.Instances, i)
+	return nil
 }
