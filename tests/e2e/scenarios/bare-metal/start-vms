@@ -33,9 +33,9 @@ if [[ ! -f ${WORKDIR}/.ssh/id_ed25519 ]]; then
 fi
 
 # Build software we need
-cd ${REPO_ROOT}/tools/metal/dhcp
+cd ${REPO_ROOT}/tests/e2e/tools/metal/dhcp
 go build -o ${BINDIR}/dhcp .
-cd ${REPO_ROOT}/tools/metal/storage
+cd ${REPO_ROOT}/tests/e2e/tools/metal/storage
 go build -o ${BINDIR}/storage .
 
 # Give permission to listen on ports < 1024 (sort of like a partial suid binary)

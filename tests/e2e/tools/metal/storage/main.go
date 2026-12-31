@@ -26,12 +26,12 @@ import (
 	"os"
 	"strings"
 
-	"github.com/kubernetes/kops/tools/metal/storage/pkg/objectstore"
-	"github.com/kubernetes/kops/tools/metal/storage/pkg/objectstore/fsobjectstore"
-	"github.com/kubernetes/kops/tools/metal/storage/pkg/s3model"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"k8s.io/klog/v2"
+	"k8s.io/kops/tests/e2e/tools/metal/storage/pkg/objectstore"
+	"k8s.io/kops/tests/e2e/tools/metal/storage/pkg/objectstore/fsobjectstore"
+	"k8s.io/kops/tests/e2e/tools/metal/storage/pkg/s3model"
 )
 
 func main() {

@@ -57,8 +57,8 @@ kinds of places:
     * `tests/e2e/go.mod`
     * `tests/e2e/scenarios/ai-conformance/go.mod`
     * `tests/e2e/scenarios/ai-conformance/tools/check-aws-availability/go.mod`
-    * `tools/metal/dhcp/go.mod`
-    * `tools/metal/storage/go.mod`
+    * `tests/e2e/tools/metal/dhcp/go.mod`
+    * `tests/e2e/tools/metal/storage/go.mod`
     * `tools/otel/traceserver/go.mod`
 2. The `golang` builder image tags in `cloudbuild.yaml`, which is used to build and push the
    official release artifacts.

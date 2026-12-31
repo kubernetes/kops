@@ -1,4 +1,4 @@
-module github.com/kubernetes/kops/tools/metal/storage
+module k8s.io/kops/tests/e2e/tools/metal/storage
 
 go 1.27.5
 
