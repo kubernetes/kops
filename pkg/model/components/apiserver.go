@@ -44,6 +44,7 @@ func (b *KubeAPIServerOptionsBuilder) BuildOptions(cluster *kops.Cluster) error 
 	if clusterSpec.KubeAPIServer == nil {
 		clusterSpec.KubeAPIServer = &kops.KubeAPIServerConfig{}
 	}
+	ApplyAPIServerAutoSizing(cluster)
 	c := clusterSpec.KubeAPIServer
 
 	if c.APIServerCount == nil {

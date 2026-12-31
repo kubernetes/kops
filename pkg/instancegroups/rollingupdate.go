@@ -84,6 +84,12 @@ type RollingUpdateCluster struct {
 	// DrainTimeout is the maximum amount of time to wait while draining a node.
 	DrainTimeout time.Duration
 
+	// CanaryFirst updates the first sorted InstanceGroup alone before the remaining fleet.
+	CanaryFirst bool
+
+	// SLOGate optionally checks cluster SLO health between rolling-update waves.
+	SLOGate SLOGate
+
 	// Options holds user-specified options
 	Options RollingUpdateOptions
 }
@@ -218,16 +224,21 @@ func (c *RollingUpdateCluster) RollingUpdate(ctx context.Context, groups map[str
 			results[k] = fmt.Errorf("function panic nodes")
 		}
 
-		for _, k := range sortGroups(nodeGroups) {
-			err := c.rollingUpdateInstanceGroup(ctx, nodeGroups[k], c.NodeInterval)
-			results[k] = err
-			if err != nil {
-				klog.Errorf("failed to roll InstanceGroup %q: %v", k, err)
+		waves := PlanCanaryWaves(sortGroups(nodeGroups), c.CanaryFirst)
+		if err := ExecuteCanaryRollout(ctx, waves, func(ctx context.Context, w CanaryWave) error {
+			for _, k := range w.InstanceGroups {
+				err := c.rollingUpdateInstanceGroup(ctx, nodeGroups[k], c.NodeInterval)
+				results[k] = err
+				if err != nil {
+					klog.Errorf("failed to roll InstanceGroup %q: %v", k, err)
+				}
+				if isExitableError(err) {
+					return err
+				}
 			}
-
-			if isExitableError(err) {
-				return err
-			}
+			return nil
+		}, c.SLOGate); err != nil {
+			return err
 		}
 	}
 

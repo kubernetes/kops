@@ -62,6 +62,7 @@ kops rolling-update cluster [CLUSTER] [flags]
       --admin duration                    a cluster admin user credential with the specified lifetime (default 18h0m0s)
       --api-server string                 Override the API server URL without changing TLS or authentication settings
       --bastion-interval duration         Time to wait between restarting bastions (default 15s)
+      --canary-first                      Update the first sorted node InstanceGroup alone as a canary wave before rolling the remaining fleet
       --cloudonly                         Perform rolling update without validating cluster status (will cause downtime)
       --control-plane-interval duration   Time to wait between restarting control plane nodes (default 15s)
       --drain-timeout duration            Maximum time to wait for a node to drain (default 15m0s)

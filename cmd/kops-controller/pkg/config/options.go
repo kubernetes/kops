@@ -41,6 +41,26 @@ type Options struct {
 
 	// CAPI configures Cluster API (CAPI) support.
 	CAPI *CAPIOptions `json:"capi,omitempty"`
+
+	// AutoRepair configures active node auto-repair in ClusterReconciler.
+	AutoRepair *AutoRepairOptions `json:"autoRepair,omitempty"`
+
+	// ControlPlaneAutoscaler configures live node-count-driven control-plane replica sizing.
+	ControlPlaneAutoscaler *ControlPlaneAutoscalerOptions `json:"controlPlaneAutoscaler,omitempty"`
+}
+
+type AutoRepairOptions struct {
+	Enabled            bool `json:"enabled,omitempty"`
+	NotReadyGraceSec   int  `json:"notReadyGraceSec,omitempty"`
+	MaxRepairsPerCycle int  `json:"maxRepairsPerCycle,omitempty"`
+}
+
+type ControlPlaneAutoscalerOptions struct {
+	Enabled            bool `json:"enabled,omitempty"`
+	MinReplicas        int  `json:"minReplicas,omitempty"`
+	MaxReplicas        int  `json:"maxReplicas,omitempty"`
+	NodesPerReplica    int  `json:"nodesPerReplica,omitempty"`
+	ScaleDownCooldownS int  `json:"scaleDownCooldownSec,omitempty"`
 }
 
 func (o *Options) PopulateDefaults() {
@@ -80,6 +100,23 @@ type ServerOptions struct {
 	SigningCAs []string `json:"signingCAs"`
 	// CertNames is the list of active certificate names.
 	CertNames []string `json:"certNames"`
+	// RegionalEndpoints lists multi-region kops-controller bootstrap endpoints for regional failover.
+	RegionalEndpoints []RegionalEndpointOptions `json:"regionalEndpoints,omitempty"`
+
+	// MaxConcurrentBootstraps caps simultaneous /bootstrap requests when > 0 (disabled when 0).
+	MaxConcurrentBootstraps int `json:"maxConcurrentBootstraps,omitempty"`
+	// PerIPBootstrapQPS enables per-source-IP rate limiting when > 0. Disabled by default so
+	// NAT/proxy-fronted 10k-node join bursts are not throttled on a shared source IP.
+	PerIPBootstrapQPS float64 `json:"perIPBootstrapQPS,omitempty"`
+	// PerIPBootstrapBurst sets the token-bucket burst when PerIPBootstrapQPS > 0.
+	PerIPBootstrapBurst int `json:"perIPBootstrapBurst,omitempty"`
+}
+
+type RegionalEndpointOptions struct {
+	Region   string `json:"region"`
+	Address  string `json:"address"`
+	Priority int    `json:"priority,omitempty"`
+	Healthy  *bool  `json:"healthy,omitempty"`
 }
 
 type ServerProviderOptions struct {

@@ -641,6 +641,33 @@ func (b *EtcdManagerBuilder) buildPod(etcdCluster kops.EtcdClusterSpec, instance
 			container.Env = append(container.Env, configOverwrite)
 		}
 	}
+	if b.Cluster.Annotations[AnnotationEtcdGuardrails] == "true" {
+		container.Env = applyEtcdGuardrailEnv(container.Env)
+		quotaStr := DefaultEtcdQuotaBackendBytes
+		for _, ev := range container.Env {
+			if ev.Name == "ETCD_QUOTA_BACKEND_BYTES" && ev.Value != "" {
+				quotaStr = ev.Value
+			}
+		}
+		quotaBytes, _ := strconv.ParseInt(quotaStr, 10, 64)
+		for _, m := range etcdCluster.Members {
+			if m.VolumeSize != nil && *m.VolumeSize > 0 {
+				volBytes := int64(*m.VolumeSize) << 30
+				plan := PlanEtcdMaintenance([]EtcdMemberMetrics{{
+					Name:        m.Name,
+					DBSizeBytes: quotaBytes,
+					InUseBytes:  quotaBytes,
+					QuotaBytes:  quotaBytes,
+					VolumeBytes: volBytes,
+				}}, DefaultEtcdHealthPolicy())
+				for _, d := range plan {
+					if d.NeedsDiskExpand {
+						klog.Warningf("etcd cluster %q member %q volumeSize=%dGiB leaves insufficient headroom for %dB quota", etcdCluster.Name, m.Name, *m.VolumeSize, quotaBytes)
+					}
+				}
+			}
+		}
+	}
 
 	{
 		foundPKI := false

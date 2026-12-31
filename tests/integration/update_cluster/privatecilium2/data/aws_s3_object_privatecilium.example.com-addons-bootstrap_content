@@ -162,7 +162,7 @@ spec:
       k8s-addon: storage-aws.addons.k8s.io
   - id: k8s-1.16
     manifest: networking.cilium.io/k8s-1.16-v1.15.yaml
-    manifestHash: 21c10ae68f2ba30832761a6427ff728a1a438332e977591ac124c774e3d15fa8
+    manifestHash: 9fbef9d41494513662a93373df155f040aef2deecfdcb90a124d9ca73bf77336
     name: networking.cilium.io
     needsPKI: true
     needsRollingUpdate: all

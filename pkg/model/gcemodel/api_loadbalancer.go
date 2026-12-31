@@ -425,11 +425,21 @@ func (b *APILoadBalancerBuilder) createEtcdInternalLB(c *fi.CloudupModelBuilderC
 			Lifecycle:         b.Lifecycle,
 		}
 		c.AddTask(ipAddress)
+		etcdPorts := []string{
+			strconv.Itoa(wellknownports.EtcdMainClientPort),
+			strconv.Itoa(wellknownports.EtcdEventsClientPort),
+		}
+		for _, ec := range b.Cluster.Spec.EtcdClusters {
+			if ec.Name == "leases" {
+				etcdPorts = append(etcdPorts, strconv.Itoa(wellknownports.EtcdLeasesClientPort))
+				break
+			}
+		}
 		c.AddTask(&gcetasks.ForwardingRule{
 			Name:                new(b.NameForForwardingRule("etcd-" + sn.Name)),
 			Lifecycle:           b.Lifecycle,
 			BackendService:      bs,
-			Ports:               []string{strconv.Itoa(wellknownports.EtcdMainClientPort), strconv.Itoa(wellknownports.EtcdEventsClientPort)},
+			Ports:               etcdPorts,
 			IPAddress:           ipAddress,
 			IPProtocol:          "TCP",
 			LoadBalancingScheme: new("INTERNAL"),

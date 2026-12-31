@@ -1177,7 +1177,7 @@ func (b *BootstrapChannelBuilder) buildAddons(c *fi.CloudupModelBuilderContext) 
 			})
 		}
 	}
-	if b.Cluster.Spec.Karpenter.IsEnabled() {
+	if b.Cluster.Spec.Karpenter.IsEnabled() && b.Cluster.GetCloudProvider() == kops.CloudProviderAWS {
 		key := "karpenter.sh"
 
 		{

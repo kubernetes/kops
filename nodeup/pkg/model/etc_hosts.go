@@ -37,12 +37,12 @@ func (b *EtcHostsBuilder) Build(c *fi.NodeupModelBuilderContext) error {
 		Name: "control-plane-address",
 	}
 
-	if b.IsMaster && !b.PublishesDNSRecords() {
+	if b.HasAPIServer && !b.PublishesDNSRecords() {
 		task.Records = append(task.Records, nodetasks.HostRecord{
 			Hostname:  b.APIInternalName(),
 			Addresses: []string{"127.0.0.1"},
 		})
-		if b.NodeupConfig.APIServerConfig.API.PublicName != "" {
+		if b.NodeupConfig.APIServerConfig != nil && b.NodeupConfig.APIServerConfig.API.PublicName != "" {
 			task.Records = append(task.Records, nodetasks.HostRecord{
 				Hostname:  b.NodeupConfig.APIServerConfig.API.PublicName,
 				Addresses: []string{"127.0.0.1"},
@@ -60,15 +60,17 @@ func (b *EtcHostsBuilder) Build(c *fi.NodeupModelBuilderContext) error {
 	}
 
 	if b.HasAPIServer && !b.IsMaster {
-		// APIServer only, no Etcd, need to point to the Etcd
-		task.Records = append(task.Records, nodetasks.HostRecord{
-			Hostname:  "main.etcd.internal." + b.NodeupConfig.ClusterName,
-			Addresses: b.BootConfig.EtcdIPs,
-		})
-		task.Records = append(task.Records, nodetasks.HostRecord{
-			Hostname:  "events.etcd.internal." + b.NodeupConfig.ClusterName,
-			Addresses: b.BootConfig.EtcdIPs,
-		})
+		// APIServer only, no Etcd, need to point to the Etcd load balancer for every etcd cluster.
+		etcdNames := b.NodeupConfig.EtcdClusterNames
+		if len(etcdNames) == 0 {
+			etcdNames = []string{"main", "events"}
+		}
+		for _, etcdClusterName := range etcdNames {
+			task.Records = append(task.Records, nodetasks.HostRecord{
+				Hostname:  etcdClusterName + ".etcd.internal." + b.NodeupConfig.ClusterName,
+				Addresses: b.BootConfig.EtcdIPs,
+			})
+		}
 	}
 
 	// With the APIServerNodes feature, etcd-manager advertises <name>.etcd.internal.<cluster> as

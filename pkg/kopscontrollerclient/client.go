@@ -49,6 +49,9 @@ type Client struct {
 	// BaseURL is the base URL for the server
 	BaseURL url.URL
 
+	// LocalRegion optionally triggers regional endpoint resolution via /bootstrap/endpoint before Query.
+	LocalRegion string
+
 	// Backoff controls how long a single Query keeps retrying BaseURL before giving up.
 	// If unset, DefaultBackoff is used. Bootstrap callers can use PerServerBackoff
 	// so one unreachable server does not consume their entire retry budget.
@@ -124,8 +127,18 @@ func (b *Client) Query(ctx context.Context, challengeListener *bootstrap.Challen
 		return fi.NewTryAgainLaterError(fmt.Sprintf("kops-controller DNS not setup yet (placeholder IP found: %v)", ips))
 	}
 
-	bootstrapURL := b.BaseURL
-	bootstrapURL.Path = path.Join(bootstrapURL.Path, "/bootstrap")
+	primaryURL := b.BaseURL
+	primaryURL.Path = path.Join(primaryURL.Path, "/bootstrap")
+	bootstrapURL := primaryURL
+	usingRegional := false
+	if b.LocalRegion != "" {
+		resolved := b.ResolveRegionalBaseURL(ctx, b.LocalRegion)
+		if resolved.Host != b.BaseURL.Host {
+			resolved.Path = path.Join(resolved.Path, "/bootstrap")
+			bootstrapURL = resolved
+			usingRegional = true
+		}
+	}
 
 	backoff := b.Backoff
 	if backoff.Steps == 0 {
@@ -158,7 +171,19 @@ func (b *Client) Query(ctx context.Context, challengeListener *bootstrap.Challen
 
 		resp, doErr := b.httpClient.Do(httpReq)
 		if doErr != nil {
+			if usingRegional {
+				klog.Warningf("regional bootstrap endpoint %q failed (%v); falling back to primary %q", bootstrapURL.String(), doErr, primaryURL.String())
+				bootstrapURL = primaryURL
+				usingRegional = false
+			}
 			return false, fmt.Errorf("request to kops-controller failed: %w", doErr)
+		}
+		if usingRegional && resp.StatusCode >= http.StatusInternalServerError {
+			_ = resp.Body.Close()
+			klog.Warningf("regional bootstrap endpoint %q returned %d; falling back to primary %q", bootstrapURL.String(), resp.StatusCode, primaryURL.String())
+			bootstrapURL = primaryURL
+			usingRegional = false
+			return false, fmt.Errorf("regional kops-controller returned status %d", resp.StatusCode)
 		}
 
 		response = resp
