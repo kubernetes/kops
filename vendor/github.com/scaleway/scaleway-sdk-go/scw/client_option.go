@@ -272,13 +272,13 @@ func (s *settings) validateAuth() error {
 			return NewInvalidClientOptionError("access key cannot be empty")
 		}
 		if !validation.IsAccessKey(token.AccessKey) {
-			return NewInvalidClientOptionError("invalid access key format '%s', expected SCWXXXXXXXXXXXXXXXXX format", token.AccessKey)
+			return NewInvalidClientOptionError("invalid access key format, expected SCWXXXXXXXXXXXXXXXXX format")
 		}
 		if token.SecretKey == "" {
 			return NewInvalidClientOptionError("secret key cannot be empty")
 		}
 		if !validation.IsSecretKey(token.SecretKey) {
-			return NewInvalidClientOptionError("invalid secret key format '%s', expected a UUID: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx", token.SecretKey)
+			return NewInvalidClientOptionError("invalid secret key format, expected a UUID: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx")
 		}
 	}
 

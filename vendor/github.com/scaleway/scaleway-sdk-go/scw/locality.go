@@ -127,7 +127,7 @@ func (region Region) GetZones() []Zone {
 	case RegionPlWaw:
 		return []Zone{ZonePlWaw1, ZonePlWaw2, ZonePlWaw3}
 	case RegionItMil:
-		return []Zone{ZoneItMil1}
+		return []Zone{ZoneItMil1, ZoneItMil2, ZoneItMil3}
 	default:
 		return []Zone{}
 	}

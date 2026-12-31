@@ -2120,10 +2120,12 @@ type Dashboard struct {
 
 	ServersCount uint32 `json:"servers_count"`
 
+	// Deprecated
 	IPsCount uint32 `json:"ips_count"`
 
 	SecurityGroupsCount uint32 `json:"security_groups_count"`
 
+	// Deprecated
 	IPsUnused uint32 `json:"ips_unused"`
 
 	VolumesLSSDCount uint32 `json:"volumes_l_ssd_count"`
@@ -2166,8 +2168,8 @@ type ServerType struct {
 	// Deprecated: MonthlyPrice: estimated monthly price, for a 30 days month, in Euro.
 	MonthlyPrice *float32 `json:"monthly_price"`
 
-	// HourlyPrice: hourly price in Euro.
-	HourlyPrice float32 `json:"hourly_price"`
+	// Deprecated: HourlyPrice: hourly price in Euro.
+	HourlyPrice *float32 `json:"hourly_price"`
 
 	// AltNames: alternative Instance name, if any.
 	AltNames []string `json:"alt_names"`
@@ -3098,6 +3100,12 @@ type ListIPsRequest struct {
 
 	// Type: filter on the IP Mobility IP type (whose value should be either 'routed_ipv4' or 'routed_ipv6').
 	Type *string `json:"-"`
+
+	// Precisely one of Server, Detached must be set.
+	Server *string `json:"server,omitempty"`
+
+	// Precisely one of Server, Detached must be set.
+	Detached *bool `json:"detached,omitempty"`
 }
 
 // ListIPsResponse: list i ps response.
@@ -6626,6 +6634,8 @@ func (s *API) ListIPs(req *ListIPsRequest, opts ...scw.RequestOption) (*ListIPsR
 	parameter.AddToQuery(query, "per_page", req.PerPage)
 	parameter.AddToQuery(query, "page", req.Page)
 	parameter.AddToQuery(query, "type", req.Type)
+	parameter.AddToQuery(query, "server", req.Server)
+	parameter.AddToQuery(query, "detached", req.Detached)
 
 	if fmt.Sprint(req.Zone) == "" {
 		return nil, errors.New("field Zone cannot be empty in request")
