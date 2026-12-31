@@ -18,7 +18,9 @@ package gce
 
 import (
 	"context"
+	"maps"
 	"reflect"
+	"slices"
 	"sort"
 	"testing"
 
@@ -195,6 +197,42 @@ func trackerKeys(trackers []*resources.Resource) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+func TestListResourcesGCEDiskOwnership(t *testing.T) {
+	const clusterName = "cluster.example.com"
+	c := gcemock.InstallMockGCECloud("us-test1", "testproject")
+	// The mock returns 404 when listing networks in a project without one.
+	if _, err := c.Compute().Networks().Insert(c.Project(), &compute.Network{Name: "default"}); err != nil {
+		t.Fatalf("insert network: %v", err)
+	}
+
+	label := gceup.LabelForCluster(clusterName)
+	for _, disk := range []*compute.Disk{
+		{Name: "owned", Labels: map[string]string{label.Key: label.Value}},
+		{Name: "unlabeled"},
+	} {
+		if _, err := c.Compute().Disks().Insert(c.Project(), "us-test1-a", disk); err != nil {
+			t.Fatalf("insert disk %q: %v", disk.Name, err)
+		}
+	}
+
+	for _, tc := range []struct {
+		name string
+		want []string
+	}{
+		{clusterName, []string{"Disk:owned"}},
+		// A missing label must not match even when the expected value is empty.
+		{"", nil},
+	} {
+		found, err := ListResourcesGCE(c, resources.ClusterInfo{Name: tc.name})
+		if err != nil {
+			t.Fatalf("ListResourcesGCE(%q): %v", tc.name, err)
+		}
+		if got := slices.Sorted(maps.Keys(found)); !slices.Equal(got, tc.want) {
+			t.Errorf("ListResourcesGCE(%q) = %v, want %v", tc.name, got, tc.want)
+		}
+	}
 }
 
 // TestListFirewallRulesLoadBalancer verifies that we find all the resources of a Service

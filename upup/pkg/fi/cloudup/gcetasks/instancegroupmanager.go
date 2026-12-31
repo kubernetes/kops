@@ -61,10 +61,10 @@ func (e *InstanceGroupManager) Find(c *fi.CloudupContext) (*InstanceGroupManager
 
 	actual := &InstanceGroupManager{}
 	actual.Name = &r.Name
-	actual.Zone = new(lastComponent(r.Zone))
+	actual.Zone = new(gce.LastComponent(r.Zone))
 	actual.BaseInstanceName = &r.BaseInstanceName
 	actual.TargetSize = e.TargetSize
-	actual.InstanceTemplate = &InstanceTemplate{ID: new(lastComponent(r.InstanceTemplate))}
+	actual.InstanceTemplate = &InstanceTemplate{ID: new(gce.LastComponent(r.InstanceTemplate))}
 	actual.ListManagedInstancesResults = r.ListManagedInstancesResults
 
 	if policy := r.UpdatePolicy; policy != nil {
@@ -73,7 +73,7 @@ func (e *InstanceGroupManager) Find(c *fi.CloudupContext) (*InstanceGroupManager
 
 	for _, targetPool := range r.TargetPools {
 		actual.TargetPools = append(actual.TargetPools, &TargetPool{
-			Name: new(lastComponent(targetPool)),
+			Name: new(gce.LastComponent(targetPool)),
 		})
 	}
 	// TODO: Sort by name
@@ -161,11 +161,7 @@ func (_ *InstanceGroupManager) RenderGCE(t *gce.GCEAPITarget, a, e, changes *Ins
 		}
 
 		if changes.TargetSize != nil {
-			newSize := int64(0)
-			if i.TargetSize != 0 {
-				newSize = int64(i.TargetSize)
-			}
-			op, err := t.Cloud.Compute().InstanceGroupManagers().Resize(t.Cloud.Project(), *e.Zone, i.Name, newSize)
+			op, err := t.Cloud.Compute().InstanceGroupManagers().Resize(t.Cloud.Project(), *e.Zone, i.Name, i.TargetSize)
 			if err != nil {
 				return fmt.Errorf("error resizing InstanceGroupManager: %v", err)
 			}

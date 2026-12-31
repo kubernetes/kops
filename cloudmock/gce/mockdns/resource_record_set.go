@@ -21,31 +21,14 @@ import (
 	"k8s.io/kops/upup/pkg/fi/cloudup/gce"
 )
 
-type resourceRecordSetClient struct {
-	// resourceRecordSets are resourceRecordSets keyed by project,zone and resourceRecordSet name.
-	resourceRecordSets map[string]map[string]map[string]*dns.ResourceRecordSet
-}
+type resourceRecordSetClient struct{}
 
 var _ gce.ResourceRecordSetClient = &resourceRecordSetClient{}
 
 func newResourceRecordSetClient() *resourceRecordSetClient {
-	return &resourceRecordSetClient{
-		resourceRecordSets: map[string]map[string]map[string]*dns.ResourceRecordSet{},
-	}
+	return &resourceRecordSetClient{}
 }
 
 func (c *resourceRecordSetClient) List(project, zone string) ([]*dns.ResourceRecordSet, error) {
-	zones, ok := c.resourceRecordSets[project]
-	if !ok {
-		return nil, nil
-	}
-	rs, ok := zones[zone]
-	if !ok {
-		return nil, nil
-	}
-	var l []*dns.ResourceRecordSet
-	for _, r := range rs {
-		l = append(l, r)
-	}
-	return l, nil
+	return nil, nil
 }

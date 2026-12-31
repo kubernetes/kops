@@ -41,42 +41,15 @@ func WaitForOp(client *compute.Service, op *compute.Operation) error {
 	}
 
 	if u.Zone != "" {
-		return waitForZoneOp(client, op)
+		return waitForOp(op, func(operationName string) (*compute.Operation, error) {
+			return client.ZoneOperations.Wait(u.Project, u.Zone, operationName).Do()
+		})
 	}
 
 	if u.Region != "" {
-		return waitForRegionOp(client, op)
-	}
-
-	return waitForGlobalOp(client, op)
-}
-
-func waitForZoneOp(client *compute.Service, op *compute.Operation) error {
-	u, err := ParseGoogleCloudURL(op.SelfLink)
-	if err != nil {
-		return fmt.Errorf("error parsing operation URL %q: %v", op.SelfLink, err)
-	}
-
-	return waitForOp(op, func(operationName string) (*compute.Operation, error) {
-		return client.ZoneOperations.Wait(u.Project, u.Zone, operationName).Do()
-	})
-}
-
-func waitForRegionOp(client *compute.Service, op *compute.Operation) error {
-	u, err := ParseGoogleCloudURL(op.SelfLink)
-	if err != nil {
-		return fmt.Errorf("error parsing operation URL %q: %v", op.SelfLink, err)
-	}
-
-	return waitForOp(op, func(operationName string) (*compute.Operation, error) {
-		return client.RegionOperations.Wait(u.Project, u.Region, operationName).Do()
-	})
-}
-
-func waitForGlobalOp(client *compute.Service, op *compute.Operation) error {
-	u, err := ParseGoogleCloudURL(op.SelfLink)
-	if err != nil {
-		return fmt.Errorf("error parsing operation URL %q: %v", op.SelfLink, err)
+		return waitForOp(op, func(operationName string) (*compute.Operation, error) {
+			return client.RegionOperations.Wait(u.Project, u.Region, operationName).Do()
+		})
 	}
 
 	return waitForOp(op, func(operationName string) (*compute.Operation, error) {
