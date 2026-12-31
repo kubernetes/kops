@@ -162,7 +162,17 @@ func (m *MockEC2) RevokeSecurityGroupIngress(ctx context.Context, request *ec2.R
 		return nil, fmt.Errorf("SecurityGroup not found")
 	}
 
-	klog.Warningf("RevokeSecurityGroupIngress mock not implemented - does not actually revoke permissions")
+	// Only rules revoked by ID are removed, and only from SecurityGroupRules.
+	if len(request.SecurityGroupRuleIds) == 0 {
+		klog.Warningf("RevokeSecurityGroupIngress mock not implemented for permissions - does not actually revoke permissions")
+	}
+	for _, id := range request.SecurityGroupRuleIds {
+		rule := m.SecurityGroupRules[id]
+		if rule == nil || aws.ToString(rule.GroupId) != *request.GroupId || aws.ToBool(rule.IsEgress) {
+			return nil, fmt.Errorf("SecurityGroupRule %q not found", id)
+		}
+		delete(m.SecurityGroupRules, id)
+	}
 
 	response := &ec2.RevokeSecurityGroupIngressOutput{}
 	return response, nil
@@ -220,8 +230,8 @@ func (m *MockEC2) AuthorizeSecurityGroupEgress(ctx context.Context, request *ec2
 
 		for _, iprange := range permission.IpRanges {
 
-			n := len(m.SecurityGroupRules) + 1
-			id := fmt.Sprintf("sgr-%d", n)
+			m.securityGroupRuleNumber++
+			id := fmt.Sprintf("sgr-%d", m.securityGroupRuleNumber)
 			rule := &ec2types.SecurityGroupRule{
 				SecurityGroupRuleId: &id,
 				GroupId:             sg.GroupId,
@@ -244,8 +254,8 @@ func (m *MockEC2) AuthorizeSecurityGroupEgress(ctx context.Context, request *ec2
 
 		for _, iprange := range permission.Ipv6Ranges {
 
-			n := len(m.SecurityGroupRules) + 1
-			id := fmt.Sprintf("sgr-%d", n)
+			m.securityGroupRuleNumber++
+			id := fmt.Sprintf("sgr-%d", m.securityGroupRuleNumber)
 			rule := &ec2types.SecurityGroupRule{
 				SecurityGroupRuleId: &id,
 				GroupId:             sg.GroupId,
@@ -323,8 +333,8 @@ func (m *MockEC2) AuthorizeSecurityGroupIngress(ctx context.Context, request *ec
 	}
 
 	newSecurityGroupRule := func(permission ec2types.IpPermission) (string, *ec2types.SecurityGroupRule) {
-		n := len(m.SecurityGroupRules) + 1
-		id := fmt.Sprintf("sgr-%d", n)
+		m.securityGroupRuleNumber++
+		id := fmt.Sprintf("sgr-%d", m.securityGroupRuleNumber)
 		rule := &ec2types.SecurityGroupRule{
 			SecurityGroupRuleId: &id,
 			GroupId:             sg.GroupId,

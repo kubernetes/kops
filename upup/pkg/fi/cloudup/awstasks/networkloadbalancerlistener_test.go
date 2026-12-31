@@ -17,7 +17,11 @@ limitations under the License.
 package awstasks
 
 import (
+	"bytes"
 	"context"
+	"fmt"
+	"os"
+	"slices"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -25,8 +29,11 @@ import (
 	elbv2types "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 	"k8s.io/kops/cloudmock/aws/mockec2"
 	"k8s.io/kops/cloudmock/aws/mockelbv2"
+	"k8s.io/kops/pkg/apis/kops"
+	"k8s.io/kops/pkg/assets"
 	"k8s.io/kops/upup/pkg/fi"
 	"k8s.io/kops/upup/pkg/fi/cloudup/awsup"
+	"k8s.io/kops/util/pkg/vfs"
 )
 
 // TestNetworkLoadBalancerListenerTLSChange verifies that a change of the certificate or of the security
@@ -151,5 +158,172 @@ func TestNetworkLoadBalancerListenerTLSChange(t *testing.T) {
 		previousARN = aws.ToString(listener.ListenerArn)
 
 		checkNoChanges(t, ctx, cloud, buildTasks(step.targetGroup, step.certificate, step.sslPolicy))
+	}
+}
+
+// TestNetworkLoadBalancerListenerRemoval verifies that a listener that leaves the model is deleted
+// from the load balancer, together with the security group rule that allowed traffic to it.
+func TestNetworkLoadBalancerListenerRemoval(t *testing.T) {
+	ctx := context.TODO()
+
+	cloud := awsup.BuildMockAWSCloud("us-east-1", "abc")
+	c := &mockec2.MockEC2{}
+	cloud.MockEC2 = c
+	elb := &mockelbv2.MockELBV2{EC2: c}
+	cloud.MockELBV2 = elb
+
+	// The load balancer task reads the subnets of the cluster to choose its IP address type.
+	cluster := &kops.Cluster{
+		Spec: kops.ClusterSpec{
+			Networking: kops.NetworkingSpec{
+				Subnets: []kops.ClusterSubnetSpec{{Name: "subnet1"}},
+			},
+		},
+	}
+	run := func(target fi.CloudupTarget, tasks map[string]fi.CloudupTask) {
+		t.Helper()
+		c, err := fi.NewCloudupContext(ctx, fi.DeletionProcessingModeDeleteIncludingDeferred, target, cluster, cloud, nil, nil, nil, tasks)
+		if err != nil {
+			t.Fatalf("error building context: %v", err)
+		}
+		if err := c.RunTasks(testRunTasksOptions); err != nil {
+			t.Fatalf("unexpected error during Run: %v", err)
+		}
+	}
+	apply := func(tasks map[string]fi.CloudupTask) {
+		t.Helper()
+		run(&awsup.AWSAPITarget{Cloud: cloud}, tasks)
+	}
+
+	// We define a function so we can rebuild the tasks, because we modify in-place when running
+	buildTasks := func(ports ...int32) map[string]fi.CloudupTask {
+		vpc1 := &VPC{
+			Name:      s("vpc1"),
+			Lifecycle: fi.LifecycleSync,
+			CIDR:      s("172.20.0.0/16"),
+			Tags:      map[string]string{"Name": "vpc1"},
+		}
+		subnet1 := &Subnet{
+			Name:      s("subnet1"),
+			ShortName: s("subnet1"),
+			Lifecycle: fi.LifecycleSync,
+			VPC:       vpc1,
+			CIDR:      s("172.20.1.0/24"),
+			Tags:      map[string]string{"Name": "subnet1"},
+		}
+		sg1 := &SecurityGroup{
+			Name:             s("sg1"),
+			Lifecycle:        fi.LifecycleSync,
+			Description:      s("Description"),
+			VPC:              vpc1,
+			RemoveExtraRules: []string{"port=443", "port=8443"},
+			Tags:             map[string]string{"Name": "sg1"},
+		}
+		nlb1 := &NetworkLoadBalancer{
+			Name:                 s("nlb1"),
+			Lifecycle:            fi.LifecycleSync,
+			LoadBalancerBaseName: s("nlb1"),
+			SecurityGroups:       []*SecurityGroup{sg1},
+			SubnetMappings:       []*SubnetMapping{{Subnet: subnet1}},
+			Scheme:               elbv2types.LoadBalancerSchemeEnumInternetFacing,
+			Type:                 elbv2types.LoadBalancerTypeEnumNetwork,
+			VPC:                  vpc1,
+			Tags:                 map[string]string{"Name": "nlb1"},
+			AccessLog:            &NetworkLoadBalancerAccessLog{Enabled: new(false)},
+		}
+		tg1 := &TargetGroup{
+			Name:                s("tg1"),
+			Lifecycle:           fi.LifecycleSync,
+			VPC:                 vpc1,
+			Tags:                map[string]string{"Name": "tg1"},
+			Protocol:            elbv2types.ProtocolEnumTcp,
+			Port:                new(int32(443)),
+			Interval:            new(int32(10)),
+			HealthyThreshold:    new(int32(2)),
+			UnhealthyThreshold:  new(int32(2)),
+			HealthCheckProtocol: elbv2types.ProtocolEnumTcp,
+			Shared:              new(false),
+		}
+
+		tasks := map[string]fi.CloudupTask{
+			"vpc1":    vpc1,
+			"subnet1": subnet1,
+			"sg1":     sg1,
+			"nlb1":    nlb1,
+			"tg1":     tg1,
+		}
+		for _, port := range ports {
+			name := fmt.Sprintf("listener-%d", port)
+			tasks[name] = &NetworkLoadBalancerListener{
+				Name:                s(name),
+				Lifecycle:           fi.LifecycleSync,
+				NetworkLoadBalancer: nlb1,
+				Port:                int(port),
+				TargetGroup:         tg1,
+			}
+			tasks[name+"-rule"] = &SecurityGroupRule{
+				Name:          s(name + "-rule"),
+				Lifecycle:     fi.LifecycleSync,
+				SecurityGroup: sg1,
+				CIDR:          s("0.0.0.0/0"),
+				Protocol:      s("tcp"),
+				FromPort:      new(port),
+				ToPort:        new(port),
+			}
+		}
+		return tasks
+	}
+
+	listenerPorts := func() []int32 {
+		var ports []int32
+		for arn := range elb.Listeners {
+			response, err := elb.DescribeListeners(ctx, &elbv2.DescribeListenersInput{ListenerArns: []string{arn}})
+			if err != nil {
+				t.Fatalf("error describing listener %q: %v", arn, err)
+			}
+			for _, l := range response.Listeners {
+				ports = append(ports, aws.ToInt32(l.Port))
+			}
+		}
+		slices.Sort(ports)
+		return ports
+	}
+	rulePorts := func() []int32 {
+		var ports []int32
+		for _, r := range c.SecurityGroupRules {
+			ports = append(ports, aws.ToInt32(r.FromPort))
+		}
+		slices.Sort(ports)
+		return ports
+	}
+
+	// Create the load balancer with a secondary listener, as for a cluster with a custom certificate.
+	apply(buildTasks(443, 8443))
+	if got, want := listenerPorts(), []int32{443, 8443}; !slices.Equal(got, want) {
+		t.Fatalf("listener ports after create: got %v, want %v", got, want)
+	}
+	if got, want := rulePorts(), []int32{443, 8443}; !slices.Equal(got, want) {
+		t.Fatalf("security group rule ports after create: got %v, want %v", got, want)
+	}
+
+	// Remove the secondary listener from the model.
+	apply(buildTasks(443))
+	if got, want := listenerPorts(), []int32{443}; !slices.Equal(got, want) {
+		t.Errorf("listener ports after removal: got %v, want %v", got, want)
+	}
+	if got, want := rulePorts(), []int32{443}; !slices.Equal(got, want) {
+		t.Errorf("security group rule ports after removal: got %v, want %v", got, want)
+	}
+
+	// A subsequent run sees no changes.
+	tasks := buildTasks(443)
+	dryRun := fi.NewCloudupDryRunTarget(assets.NewAssetBuilder(vfs.Context, cluster.Spec.Assets, false), true, os.Stderr)
+	run(dryRun, tasks)
+	if dryRun.HasChanges() {
+		var b bytes.Buffer
+		if err := dryRun.PrintReport(tasks, &b); err != nil {
+			t.Fatalf("error building report: %v", err)
+		}
+		t.Errorf("target had changes after executing: %v", b.String())
 	}
 }
