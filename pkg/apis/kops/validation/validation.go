@@ -2370,6 +2370,9 @@ func validateAWSLoadBalancerController(cluster *kops.Cluster, spec *kops.LoadBal
 		if !components.IsCertManagerEnabled(cluster) {
 			allErrs = append(allErrs, field.Forbidden(fldPath, "AWS Load Balancer Controller requires that cert manager is enabled"))
 		}
+		if scheme := fi.ValueOf(spec.DefaultLoadBalancerScheme); scheme != "" {
+			allErrs = append(allErrs, IsValidValue(fldPath.Child("defaultLoadBalancerScheme"), &scheme, []string{"internal", "internet-facing"})...)
+		}
 	}
 	return allErrs
 }

@@ -3027,6 +3027,32 @@ func TestValidateKubeletKubeAPIBurst(t *testing.T) {
 	}
 }
 
+func TestValidateAWSLoadBalancerControllerDefaultLoadBalancerScheme(t *testing.T) {
+	grid := []struct {
+		Description    string
+		Scheme         *string
+		ExpectedErrors []string
+	}{
+		{Description: "unset", Scheme: nil, ExpectedErrors: []string{}},
+		{Description: "internal", Scheme: ptr.To("internal"), ExpectedErrors: []string{}},
+		{Description: "internet-facing", Scheme: ptr.To("internet-facing"), ExpectedErrors: []string{}},
+		{Description: "unknown scheme", Scheme: ptr.To("public"), ExpectedErrors: []string{"Unsupported value::spec.defaultLoadBalancerScheme"}},
+		{Description: "empty", Scheme: ptr.To(""), ExpectedErrors: []string{}},
+		{
+			Description:    "extra YAML document",
+			Scheme:         ptr.To("internal\n---\napiVersion: v1\nkind: ConfigMap"),
+			ExpectedErrors: []string{"Unsupported value::spec.defaultLoadBalancerScheme"},
+		},
+	}
+
+	cluster := &kops.Cluster{Spec: kops.ClusterSpec{CertManager: &kops.CertManagerConfig{Enabled: ptr.To(true)}}}
+	for _, g := range grid {
+		spec := &kops.LoadBalancerControllerSpec{Enabled: ptr.To(true), DefaultLoadBalancerScheme: g.Scheme}
+		errs := validateAWSLoadBalancerController(cluster, spec, field.NewPath("spec"))
+		testErrors(t, g.Description, errs, g.ExpectedErrors)
+	}
+}
+
 func TestValidateKubeletPackages(t *testing.T) {
 	grid := []struct {
 		Input          kops.KubeletConfigSpec
