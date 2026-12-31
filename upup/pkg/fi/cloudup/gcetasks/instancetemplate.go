@@ -57,6 +57,8 @@ type InstanceTemplate struct {
 	Preemptible                *bool
 	GCPProvisioningModel       *string
 	EnableNestedVirtualization *bool
+	NicType                    *string
+	TotalEgressBandwidthTier   *string
 
 	BootDiskImage      *string
 	BootDiskSizeGB     *int64
@@ -148,11 +150,17 @@ func (e *InstanceTemplate) Find(c *fi.CloudupContext) (*InstanceTemplate, error)
 			actual.GCPProvisioningModel = &p.Scheduling.ProvisioningModel
 		}
 		actual.EnableNestedVirtualization = new(p.AdvancedMachineFeatures != nil && p.AdvancedMachineFeatures.EnableNestedVirtualization)
+		if p.NetworkPerformanceConfig != nil && p.NetworkPerformanceConfig.TotalEgressBandwidthTier != "" {
+			actual.TotalEgressBandwidthTier = new(p.NetworkPerformanceConfig.TotalEgressBandwidthTier)
+		}
 		if len(p.NetworkInterfaces) != 0 {
 			ni := p.NetworkInterfaces[0]
 			actual.Network = &Network{Name: new(lastComponent(ni.Network))}
 			if ni.StackType != "" {
 				actual.StackType = &ni.StackType
+			}
+			if ni.NicType != "" {
+				actual.NicType = new(ni.NicType)
 			}
 
 			if len(ni.AliasIpRanges) != 0 {
@@ -394,6 +402,9 @@ func (e *InstanceTemplate) mapToGCE(project string, region string) (*compute.Ins
 	if e.StackType != nil {
 		ni.StackType = fi.ValueOf(e.StackType)
 	}
+	if nicType := fi.ValueOf(e.NicType); nicType != "" {
+		ni.NicType = nicType
+	}
 
 	if e.Subnet != nil {
 		subnetRegion := region
@@ -481,6 +492,11 @@ func (e *InstanceTemplate) mapToGCE(project string, region string) (*compute.Ins
 	if fi.ValueOf(e.EnableNestedVirtualization) {
 		i.Properties.AdvancedMachineFeatures = &compute.AdvancedMachineFeatures{
 			EnableNestedVirtualization: true,
+		}
+	}
+	if tier := fi.ValueOf(e.TotalEgressBandwidthTier); tier != "" {
+		i.Properties.NetworkPerformanceConfig = &compute.NetworkPerformanceConfig{
+			TotalEgressBandwidthTier: tier,
 		}
 	}
 
@@ -572,20 +588,21 @@ func (_ *InstanceTemplate) RenderGCE(t *gce.GCEAPITarget, a, e, changes *Instanc
 }
 
 type terraformInstanceTemplate struct {
-	Lifecycle               *terraform.Lifecycle                     `cty:"lifecycle"`
-	NamePrefix              string                                   `cty:"name_prefix"`
-	Region                  *string                                  `cty:"region"`
-	CanIPForward            bool                                     `cty:"can_ip_forward"`
-	MachineType             string                                   `cty:"machine_type"`
-	ServiceAccounts         []*terraformTemplateServiceAccount       `cty:"service_account"`
-	Scheduling              *terraformScheduling                     `cty:"scheduling"`
-	AdvancedMachineFeatures *terraformAdvancedMachineFeatures        `cty:"advanced_machine_features"`
-	Disks                   []*terraformInstanceTemplateAttachedDisk `cty:"disk"`
-	Labels                  map[string]string                        `cty:"labels"`
-	NetworkInterfaces       []*terraformNetworkInterface             `cty:"network_interface"`
-	Metadata                map[string]*terraformWriter.Literal      `cty:"metadata"`
-	Tags                    []string                                 `cty:"tags"`
-	GuestAccelerator        []*terraformGuestAccelerator             `cty:"guest_accelerator"`
+	Lifecycle                *terraform.Lifecycle                     `cty:"lifecycle"`
+	NamePrefix               string                                   `cty:"name_prefix"`
+	Region                   *string                                  `cty:"region"`
+	CanIPForward             bool                                     `cty:"can_ip_forward"`
+	MachineType              string                                   `cty:"machine_type"`
+	ServiceAccounts          []*terraformTemplateServiceAccount       `cty:"service_account"`
+	Scheduling               *terraformScheduling                     `cty:"scheduling"`
+	AdvancedMachineFeatures  *terraformAdvancedMachineFeatures        `cty:"advanced_machine_features"`
+	Disks                    []*terraformInstanceTemplateAttachedDisk `cty:"disk"`
+	Labels                   map[string]string                        `cty:"labels"`
+	NetworkInterfaces        []*terraformNetworkInterface             `cty:"network_interface"`
+	NetworkPerformanceConfig *terraformNetworkPerformanceConfig       `cty:"network_performance_config"`
+	Metadata                 map[string]*terraformWriter.Literal      `cty:"metadata"`
+	Tags                     []string                                 `cty:"tags"`
+	GuestAccelerator         []*terraformGuestAccelerator             `cty:"guest_accelerator"`
 }
 
 type terraformTemplateServiceAccount struct {
@@ -602,6 +619,10 @@ type terraformScheduling struct {
 
 type terraformAdvancedMachineFeatures struct {
 	EnableNestedVirtualization bool `cty:"enable_nested_virtualization"`
+}
+
+type terraformNetworkPerformanceConfig struct {
+	TotalEgressBandwidthTier string `cty:"total_egress_bandwidth_tier"`
 }
 
 type terraformInstanceTemplateAttachedDisk struct {
@@ -626,6 +647,7 @@ type terraformNetworkInterface struct {
 	Network      *terraformWriter.Literal `cty:"network"`
 	Subnetwork   *terraformWriter.Literal `cty:"subnetwork"`
 	AccessConfig []*terraformAccessConfig `cty:"access_config"`
+	NicType      *string                  `cty:"nic_type"`
 	StackType    *string                  `cty:"stack_type"`
 }
 
@@ -648,6 +670,9 @@ func addNetworks(stackType *string, network *Network, subnet *Subnet, networkInt
 		}
 		if subnet != nil {
 			tf.Subnetwork = subnet.TerraformLink()
+		}
+		if g.NicType != "" {
+			tf.NicType = new(g.NicType)
 		}
 		for _, gac := range g.AccessConfigs {
 			tac := &terraformAccessConfig{}
@@ -774,6 +799,11 @@ func (_ *InstanceTemplate) RenderTerraform(t *terraform.TerraformTarget, a, e, c
 	if i.Properties.AdvancedMachineFeatures != nil && i.Properties.AdvancedMachineFeatures.EnableNestedVirtualization {
 		tf.AdvancedMachineFeatures = &terraformAdvancedMachineFeatures{
 			EnableNestedVirtualization: true,
+		}
+	}
+	if i.Properties.NetworkPerformanceConfig != nil && i.Properties.NetworkPerformanceConfig.TotalEgressBandwidthTier != "" {
+		tf.NetworkPerformanceConfig = &terraformNetworkPerformanceConfig{
+			TotalEgressBandwidthTier: i.Properties.NetworkPerformanceConfig.TotalEgressBandwidthTier,
 		}
 	}
 

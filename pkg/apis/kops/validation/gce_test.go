@@ -217,3 +217,79 @@ func TestCrossValidateInstanceGroupGCEMultiRegion(t *testing.T) {
 		}
 	}
 }
+
+func TestGCEValidateInstanceGroupNetworkOptions(t *testing.T) {
+	c := buildMultiRegionGCECluster()
+	newIG := func(gceSpec *kops.GCEInstanceGroupSpec) *kops.InstanceGroup {
+		return &kops.InstanceGroup{
+			ObjectMeta: metav1.ObjectMeta{Name: "nodes"},
+			Spec: kops.InstanceGroupSpec{
+				Role:        kops.InstanceGroupRoleNode,
+				Image:       "ubuntu-os-cloud/ubuntu-2404-noble-amd64-v20250101",
+				MachineType: "c4-standard-48",
+				MinSize:     new(int32(1)),
+				MaxSize:     new(int32(1)),
+				Subnets:     []string{"us-central1"},
+				Zones:       []string{"us-central1-a"},
+				GCE:         gceSpec,
+			},
+		}
+	}
+
+	tests := []struct {
+		name           string
+		gceSpec        *kops.GCEInstanceGroupSpec
+		expectedErrors []string
+	}{
+		{
+			name:    "valid GVNIC and TIER_1",
+			gceSpec: &kops.GCEInstanceGroupSpec{NicType: new("GVNIC"), TotalEgressBandwidthTier: new("TIER_1")},
+		},
+		{
+			name:    "valid IDPF and DEFAULT",
+			gceSpec: &kops.GCEInstanceGroupSpec{NicType: new("IDPF"), TotalEgressBandwidthTier: new("DEFAULT")},
+		},
+		{
+			name:           "invalid nicType",
+			gceSpec:        &kops.GCEInstanceGroupSpec{NicType: new("UNKNOWN")},
+			expectedErrors: []string{"Unsupported value::spec.gce.nicType"},
+		},
+		{
+			name:           "invalid totalEgressBandwidthTier",
+			gceSpec:        &kops.GCEInstanceGroupSpec{TotalEgressBandwidthTier: new("TIER_2")},
+			expectedErrors: []string{"Unsupported value::spec.gce.totalEgressBandwidthTier"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			errs := CrossValidateInstanceGroup(newIG(tc.gceSpec), c, nil, false)
+			testErrors(t, tc.name, errs, tc.expectedErrors)
+		})
+	}
+
+	t.Run("non-GCE cloud rejected", func(t *testing.T) {
+		awsCluster := &kops.Cluster{
+			ObjectMeta: metav1.ObjectMeta{Name: "aws.example.com"},
+			Spec: kops.ClusterSpec{
+				CloudProvider: kops.CloudProviderSpec{AWS: &kops.AWSSpec{}},
+				Networking: kops.NetworkingSpec{
+					Subnets: []kops.ClusterSubnetSpec{{Name: "us-east-1a", Zone: "us-east-1a", Type: kops.SubnetTypePublic}},
+				},
+			},
+		}
+		ig := &kops.InstanceGroup{
+			ObjectMeta: metav1.ObjectMeta{Name: "nodes"},
+			Spec: kops.InstanceGroupSpec{
+				Role:        kops.InstanceGroupRoleNode,
+				MachineType: "t3.medium",
+				MinSize:     new(int32(1)),
+				MaxSize:     new(int32(1)),
+				Subnets:     []string{"us-east-1a"},
+				GCE:         &kops.GCEInstanceGroupSpec{NicType: new("GVNIC")},
+			},
+		}
+		errs := CrossValidateInstanceGroup(ig, awsCluster, nil, false)
+		testErrors(t, "non-GCE", errs, []string{"Forbidden::spec.gce"})
+	})
+}

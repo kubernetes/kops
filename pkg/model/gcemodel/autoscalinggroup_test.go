@@ -259,3 +259,61 @@ func TestBuildInstanceTemplateNestedVirtualization(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildInstanceTemplateGCEOptions(t *testing.T) {
+	cluster := testutils.BuildMinimalClusterGCE("minimal-gce.example.com", "testproject")
+	cluster.Spec.Networking.Subnets = []kops.ClusterSubnetSpec{
+		{Name: "us-central1", Region: "us-central1", Type: kops.SubnetTypePublic},
+	}
+	ig := &kops.InstanceGroup{
+		ObjectMeta: metav1.ObjectMeta{Name: "nodes"},
+		Spec: kops.InstanceGroupSpec{
+			Role:        kops.InstanceGroupRoleNode,
+			MachineType: "c4-standard-48",
+			Image:       "ubuntu-os-cloud/ubuntu-2404-noble-amd64-v20240423",
+			MinSize:     new(int32(1)),
+			MaxSize:     new(int32(2)),
+			Subnets:     []string{"us-central1"},
+			Zones:       []string{"us-central1-a"},
+			GCE: &kops.GCEInstanceGroupSpec{
+				NicType:                  new("GVNIC"),
+				TotalEgressBandwidthTier: new("TIER_1"),
+			},
+		},
+	}
+	kopsCtx := &model.KopsModelContext{
+		IAMModelContext:   iam.IAMModelContext{Cluster: cluster},
+		AllInstanceGroups: []*kops.InstanceGroup{ig},
+		InstanceGroups:    []*kops.InstanceGroup{ig},
+	}
+	b := &AutoscalingGroupModelBuilder{
+		GCEModelContext: &GCEModelContext{
+			ProjectID:        "testproject",
+			KopsModelContext: kopsCtx,
+		},
+		BootstrapScriptBuilder: &model.BootstrapScriptBuilder{
+			KopsModelContext: kopsCtx,
+			Lifecycle:        fi.LifecycleSync,
+		},
+		Lifecycle: fi.LifecycleSync,
+	}
+	c := &fi.CloudupModelBuilderContext{Tasks: map[string]fi.CloudupTask{}}
+	for _, kp := range model.KeypairNamesForInstanceGroup(cluster, ig) {
+		c.Tasks["Keypair/"+kp] = &fitasks.Keypair{Name: new(kp)}
+	}
+	if err := b.Build(c); err != nil {
+		t.Fatalf("Build error: %v", err)
+	}
+	var found *gcetasks.InstanceTemplate
+	for _, task := range c.Tasks {
+		if it, ok := task.(*gcetasks.InstanceTemplate); ok {
+			found = it
+			break
+		}
+	}
+	if found == nil {
+		t.Fatalf("expected InstanceTemplate task")
+	}
+	assert.Equal(t, new("GVNIC"), found.NicType)
+	assert.Equal(t, new("TIER_1"), found.TotalEgressBandwidthTier)
+}
