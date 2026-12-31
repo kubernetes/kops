@@ -59,7 +59,9 @@ func (s *dumpState) getVMSSNICs(ctx context.Context, resourceGroupName, vmssName
 
 	nis, err := s.cloud.NetworkInterface().ListScaleSetsNetworkInterfaces(ctx, resourceGroupName, vmssName)
 	if err != nil {
-		return nil, err
+		// Report the failure once per scale set, not once per VM.
+		s.vmssNICs[key] = nil
+		return nil, fmt.Errorf("listing network interfaces for scale set %q: %w", key, err)
 	}
 	s.vmssNICs[key] = nis
 	return nis, nil
@@ -109,6 +111,9 @@ func DumpVMScaleSetVM(op *resources.DumpOperation, r *resources.Resource) error 
 		instance.SSHUser = *vm.Properties.OSProfile.AdminUsername
 	}
 
+	instance.Roles = rolesFromTags(vm.Tags)
+	op.Dump.Instances = append(op.Dump.Instances, instance)
+
 	// Resolve NIC private IPs by listing VMSS NICs once and matching by virtualMachine.id.
 	if vmssName != "" {
 		nis, err := getDumpState(op).getVMSSNICs(op.Context, rid.ResourceGroupName, vmssName)
@@ -133,8 +138,6 @@ func DumpVMScaleSetVM(op *resources.DumpOperation, r *resources.Resource) error 
 		}
 	}
 
-	instance.Roles = append(instance.Roles, rolesFromTags(vm.Tags)...)
-	op.Dump.Instances = append(op.Dump.Instances, instance)
 	return nil
 }
 
