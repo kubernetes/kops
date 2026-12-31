@@ -386,6 +386,12 @@ func TestValidateKubeAPIServer(t *testing.T) {
 		},
 		{
 			Input: kops.KubeAPIServerConfig{
+				InsecurePort: new(int32(8080)),
+			},
+			ExpectedErrors: []string{"Forbidden::KubeAPIServer.insecurePort"},
+		},
+		{
+			Input: kops.KubeAPIServerConfig{
 				AuthenticationConfigFile: "/foo/bar",
 			},
 			Cluster: &kops.Cluster{
