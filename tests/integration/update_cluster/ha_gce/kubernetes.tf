@@ -384,6 +384,9 @@ resource "google_compute_firewall" "master-to-node-ha-gce-example-com" {
 
 resource "google_compute_firewall" "node-to-master-ha-gce-example-com" {
   allow {
+    protocol = "icmp"
+  }
+  allow {
     ports    = ["10249"]
     protocol = "tcp"
   }

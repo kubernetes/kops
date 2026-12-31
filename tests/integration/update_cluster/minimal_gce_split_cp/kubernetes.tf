@@ -310,6 +310,9 @@ resource "google_compute_firewall" "master-to-node-minimal-gce-split-cp-example-
 
 resource "google_compute_firewall" "node-to-master-minimal-gce-split-cp-example-com" {
   allow {
+    protocol = "icmp"
+  }
+  allow {
     ports    = ["10249"]
     protocol = "tcp"
   }

@@ -103,6 +103,9 @@ const (
 	// EtcdLeasesPeerPort is the peer port for the leases etcd cluster
 	EtcdLeasesPeerPort = 2383
 
+	// CiliumHealthPort is the TCP port used by cilium-health for connectivity checks.
+	CiliumHealthPort = 4240
+
 	// CiliumOperatorPrometheusPort is the port the Cilium Operator exposes metrics
 	CiliumPrometheusOperatorPort = 6942
 

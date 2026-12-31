@@ -358,6 +358,9 @@ resource "google_compute_firewall" "master-to-node-minimal-gce-ilb-cilium-etcd-e
 
 resource "google_compute_firewall" "node-to-master-minimal-gce-ilb-cilium-etcd-example-com" {
   allow {
+    protocol = "icmp"
+  }
+  allow {
     ports    = ["10249"]
     protocol = "tcp"
   }
@@ -387,6 +390,10 @@ resource "google_compute_firewall" "node-to-master-minimal-gce-ilb-cilium-etcd-e
   }
   allow {
     ports    = ["4003"]
+    protocol = "tcp"
+  }
+  allow {
+    ports    = ["4240"]
     protocol = "tcp"
   }
   allow {

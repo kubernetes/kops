@@ -298,6 +298,9 @@ resource "google_compute_firewall" "master-to-node-minimal-gce-with-a-very-very-
 
 resource "google_compute_firewall" "node-to-master-minimal-gce-with-a-very-very-very-very-ve-96dqvi" {
   allow {
+    protocol = "icmp"
+  }
+  allow {
     ports    = ["10249"]
     protocol = "tcp"
   }

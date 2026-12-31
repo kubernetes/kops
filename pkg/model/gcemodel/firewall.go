@@ -30,6 +30,9 @@ import (
 	"k8s.io/kops/upup/pkg/fi/cloudup/gcetasks"
 )
 
+// GCE requires the IANA protocol number for ICMPv6.
+const icmpv6Protocol = "58"
+
 // FirewallModelBuilder configures firewall network objects
 type FirewallModelBuilder struct {
 	*GCEModelContext
@@ -156,6 +159,7 @@ func (b *FirewallModelBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 		}
 	}
 	if b.NetworkingIsCilium() {
+		nodeToMasterAllowed = append(nodeToMasterAllowed, fmt.Sprintf("tcp:%d", wellknownports.CiliumHealthPort))
 		switch b.Cluster.Spec.Networking.Cilium.Tunnel {
 		case "vxlan":
 			nodeToMasterAllowed = append(nodeToMasterAllowed, fmt.Sprintf("udp:%d", wellknownports.VxlanUDP))
@@ -184,6 +188,12 @@ func (b *FirewallModelBuilder) Build(c *fi.CloudupModelBuilderContext) error {
 			// tunnelling CNIs (VXLAN, Geneve, IPIP) send as new flows.
 			TargetTags: sets.New(b.GCETagsForAPIServerTargets()...).Insert(b.GCETagForRole("Master")).Insert(b.GCETagsForLocalOnlyAPIServers()...),
 			Allowed:    sets.New(nodeToMasterAllowed...),
+		}
+		// Limit ICMP for health probes and path MTU discovery to tagged nodes.
+		t.Allowed.Insert("icmp")
+		if b.IsIPv6Only() {
+			// GCE instances are dual-stack even when pods are IPv6-only.
+			t.Allowed.Insert(icmpv6Protocol)
 		}
 		c.AddTask(t)
 	}
@@ -276,7 +286,7 @@ func (b *GCEModelContext) AddFirewallRulesTasks(c *fi.CloudupModelBuilderContext
 	for allowed := range ipv6.Allowed {
 		// Map icmp to icmpv6; easier than maintaining separate lists
 		if allowed == "icmp" {
-			allowed = "58" // 58 == the IANA protocol number for ICMPv6
+			allowed = icmpv6Protocol
 		}
 		ipv6Allowed.Insert(allowed)
 	}

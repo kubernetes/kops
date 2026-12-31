@@ -280,6 +280,12 @@ resource "google_compute_firewall" "master-to-node-minimal-gce-ipv6-example-com"
 
 resource "google_compute_firewall" "node-to-master-minimal-gce-ipv6-example-com" {
   allow {
+    protocol = "58"
+  }
+  allow {
+    protocol = "icmp"
+  }
+  allow {
     ports    = ["10249"]
     protocol = "tcp"
   }
