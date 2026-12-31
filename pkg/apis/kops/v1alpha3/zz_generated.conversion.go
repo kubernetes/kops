@@ -6845,6 +6845,8 @@ func autoConvert_v1alpha3_MetricsServerConfig_To_kops_MetricsServerConfig(in *Me
 	out.Enabled = in.Enabled
 	out.Image = in.Image
 	out.Insecure = in.Insecure
+	out.CPURequest = in.CPURequest
+	out.MemoryRequest = in.MemoryRequest
 	return nil
 }
 
@@ -6857,6 +6859,8 @@ func autoConvert_kops_MetricsServerConfig_To_v1alpha3_MetricsServerConfig(in *ko
 	out.Enabled = in.Enabled
 	out.Image = in.Image
 	out.Insecure = in.Insecure
+	out.CPURequest = in.CPURequest
+	out.MemoryRequest = in.MemoryRequest
 	return nil
 }
 

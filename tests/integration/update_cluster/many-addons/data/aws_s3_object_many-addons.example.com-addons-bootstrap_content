@@ -41,7 +41,7 @@ spec:
       k8s-addon: cluster-autoscaler.addons.k8s.io
   - id: k8s-1.11
     manifest: metrics-server.addons.k8s.io/k8s-1.11.yaml
-    manifestHash: 42832ff7e687c4ef957c2d300788e5759d7525fe1f672205b0157071760d98ff
+    manifestHash: 94b76b991910ccaae11441d10b394fe496356b785bbbe26ff114e3e7759aefba
     name: metrics-server.addons.k8s.io
     needsPKI: true
     selector:

@@ -1224,6 +1224,12 @@ type MetricsServerConfig struct {
 	// Insecure determines if API server will validate metrics server TLS cert.
 	// Default: true
 	Insecure *bool `json:"insecure,omitempty"`
+	// CPURequest of the metrics-server container.
+	// Default: 100m
+	CPURequest *resource.Quantity `json:"cpuRequest,omitempty"`
+	// MemoryRequest of the metrics-server container.
+	// Default: 200Mi
+	MemoryRequest *resource.Quantity `json:"memoryRequest,omitempty"`
 }
 
 // CertManagerConfig determines the cert manager configuration.
