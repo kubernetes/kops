@@ -316,6 +316,77 @@ func TestValidNodeLabels(t *testing.T) {
 	}
 }
 
+func TestValidateNodeLabelsKeyAndValue(t *testing.T) {
+	tooLongValue := "a123456789012345678901234567890123456789012345678901234567890123" // 64 chars
+	grid := []struct {
+		desc          string
+		nodeLabels    map[string]string
+		kubeletLabels map[string]string
+		expected      []string
+	}{
+		{
+			desc:       "valid key and empty value",
+			nodeLabels: map[string]string{"example.com/role": ""},
+		},
+		{
+			desc:          "valid kubelet nodeLabels",
+			kubeletLabels: map[string]string{"topology.kubernetes.io/zone": "us-east-1a"},
+		},
+		{
+			desc:       "invalid key with space",
+			nodeLabels: map[string]string{"bad key": "val"},
+			expected:   []string{"Invalid value::spec.nodeLabels"},
+		},
+		{
+			desc:       "invalid key starting with hyphen",
+			nodeLabels: map[string]string{"-bad": "val"},
+			expected:   []string{"Invalid value::spec.nodeLabels"},
+		},
+		{
+			desc:       "empty key",
+			nodeLabels: map[string]string{"": "val"},
+			expected:   []string{"Invalid value::spec.nodeLabels"},
+		},
+		{
+			desc:       "invalid key with multiple slashes",
+			nodeLabels: map[string]string{"subdomain.domain.tld/foo/bar": "val"},
+			expected:   []string{"Invalid value::spec.nodeLabels"},
+		},
+		{
+			desc:       "invalid value with space",
+			nodeLabels: map[string]string{"example.com/team": "platform team"},
+			expected:   []string{"Invalid value::spec.nodeLabels"},
+		},
+		{
+			desc:       "invalid value exceeding 63 characters",
+			nodeLabels: map[string]string{"example.com/long": tooLongValue},
+			expected:   []string{"Invalid value::spec.nodeLabels"},
+		},
+		{
+			desc:          "invalid kubelet nodeLabel value on InstanceGroup",
+			kubeletLabels: map[string]string{"example.com/team": "platform team"},
+			expected:      []string{"Invalid value::spec.kubelet.nodeLabels"},
+		},
+		{
+			desc:          "invalid kubelet nodeLabel key on InstanceGroup",
+			kubeletLabels: map[string]string{"bad key": "ok"},
+			expected:      []string{"Invalid value::spec.kubelet.nodeLabels"},
+		},
+	}
+
+	for _, g := range grid {
+		ig := createMinimalInstanceGroup()
+		ig.Spec.NodeLabels = g.nodeLabels
+		if g.kubeletLabels != nil {
+			ig.Spec.Kubelet = &kops.KubeletConfigSpec{
+				NodeLabels: g.kubeletLabels,
+			}
+		}
+		errs := ValidateInstanceGroup(ig, nil, true)
+		testErrors(t, g.desc, errs, g.expected)
+	}
+}
+
 func TestValidateInstanceGroupUpdate(t *testing.T) {
 	grid := []struct {
 		desc     string

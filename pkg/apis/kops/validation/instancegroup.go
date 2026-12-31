@@ -106,6 +106,9 @@ func ValidateInstanceGroup(g *kops.InstanceGroup, cloud fi.Cloud, strict bool) f
 			allErrs = append(allErrs, validateKubeletPackagesConfig(g.Spec.Kubelet.Packages, field.NewPath("spec", "kubelet", "packages"))...)
 		}
 		allErrs = append(allErrs, validateTaints(g.Spec.Kubelet.Taints, field.NewPath("spec", "kubelet", "taints"))...)
+		if g.Spec.Kubelet.NodeLabels != nil {
+			allErrs = append(allErrs, validateNodeLabels(g.Spec.Kubelet.NodeLabels, field.NewPath("spec", "kubelet", "nodeLabels"))...)
+		}
 	}
 
 	if strict && g.Spec.Image == "" {
@@ -813,9 +816,13 @@ func validateInstanceProfile(v *kops.IAMProfileSpec, fldPath *field.Path) field.
 }
 
 func validateNodeLabels(labels map[string]string, fldPath *field.Path) (allErrs field.ErrorList) {
-	for key := range labels {
-		if strings.Count(key, "/") > 1 {
-			allErrs = append(allErrs, field.Invalid(fldPath, key, "Node label may only contain a single slash"))
+	for _, key := range slices.Sorted(maps.Keys(labels)) {
+		value := labels[key]
+		if msgs := utilvalidation.IsQualifiedName(key); len(msgs) > 0 {
+			allErrs = append(allErrs, field.Invalid(fldPath, key, fmt.Sprintf("invalid label key %q: %s", key, strings.Join(msgs, "; "))))
+		}
+		if msgs := utilvalidation.IsValidLabelValue(value); len(msgs) > 0 {
+			allErrs = append(allErrs, field.Invalid(fldPath, value, fmt.Sprintf("invalid label value %q for key %q: %s", value, key, strings.Join(msgs, "; "))))
 		}
 	}
 	return allErrs

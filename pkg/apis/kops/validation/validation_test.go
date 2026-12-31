@@ -3027,6 +3027,41 @@ func TestValidateKubeletKubeAPIBurst(t *testing.T) {
 	}
 }
 
+func TestValidateKubeletNodeLabels(t *testing.T) {
+	grid := []struct {
+		Input          kops.KubeletConfigSpec
+		ExpectedErrors []string
+	}{
+		{
+			Input:          kops.KubeletConfigSpec{},
+			ExpectedErrors: []string{},
+		},
+		{
+			Input: kops.KubeletConfigSpec{
+				NodeLabels: map[string]string{"example.com/team": "platform", "empty-ok": ""},
+			},
+			ExpectedErrors: []string{},
+		},
+		{
+			Input: kops.KubeletConfigSpec{
+				NodeLabels: map[string]string{"bad key": "platform"},
+			},
+			ExpectedErrors: []string{"Invalid value::spec.kubelet.nodeLabels"},
+		},
+		{
+			Input: kops.KubeletConfigSpec{
+				NodeLabels: map[string]string{"example.com/team": "platform team"},
+			},
+			ExpectedErrors: []string{"Invalid value::spec.kubelet.nodeLabels"},
+		},
+	}
+
+	for _, g := range grid {
+		errs := validateKubelet(&g.Input, &kops.Cluster{}, field.NewPath("spec", "kubelet"))
+		testErrors(t, g.Input, errs, g.ExpectedErrors)
+	}
+}
+
 func TestValidateKubeletPackages(t *testing.T) {
 	grid := []struct {
 		Input          kops.KubeletConfigSpec
