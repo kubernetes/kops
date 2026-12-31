@@ -19,9 +19,11 @@ package gce
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 
+	"golang.org/x/crypto/ssh"
 	compute "google.golang.org/api/compute/v1"
 	"k8s.io/klog/v2"
 	"k8s.io/kops/pkg/resources"
@@ -110,7 +112,9 @@ func DumpManagedInstance(op *resources.DumpOperation, r *resources.Resource) err
 		i.Roles = append(i.Roles, "control-plane")
 	}
 
-	if image, err := getDumpState(op).getBootDiskImage(op.Context, u.Zone, instanceDetails); err != nil {
+	if user := sshUserFromMetadata(instanceDetails.Metadata); user != "" {
+		i.SSHUser = user
+	} else if image, err := getDumpState(op).getBootDiskImage(op.Context, u.Zone, instanceDetails); err != nil {
 		klog.Warningf("unable to determine boot disk image for instance %q: %v", u.Name, err)
 	} else if image != "" {
 		i.SSHUser = gce.SSHUsernameForImage(image)
@@ -121,6 +125,37 @@ func DumpManagedInstance(op *resources.DumpOperation, r *resources.Resource) err
 	op.Dump.Resources = append(op.Dump.Resources, instanceDetails)
 
 	return nil
+}
+
+var sshLoginPattern = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_.-]{0,31}$`)
+
+// kOps provisions one "user: public-key" line per key. Other tools can add
+// accounts too, so only use metadata when all valid entries agree on a login.
+func sshUserFromMetadata(metadata *compute.Metadata) string {
+	if metadata == nil {
+		return ""
+	}
+	var user string
+	for _, item := range metadata.Items {
+		if item == nil || item.Key != "ssh-keys" || item.Value == nil {
+			continue
+		}
+		for line := range strings.SplitSeq(*item.Value, "\n") {
+			name, key, ok := strings.Cut(line, ":")
+			if !ok || name == user || !sshLoginPattern.MatchString(name) {
+				continue
+			}
+			// GCE expects a public key, not an authorized_keys options field.
+			if _, _, options, _, err := ssh.ParseAuthorizedKey([]byte(key)); err != nil || len(options) != 0 {
+				continue
+			}
+			if user != "" {
+				return ""
+			}
+			user = name
+		}
+	}
+	return user
 }
 
 // getDumpState gets the dumpState from the dump context, or creates one if not yet initialized

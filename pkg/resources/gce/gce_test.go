@@ -28,6 +28,100 @@ import (
 	gceup "k8s.io/kops/upup/pkg/fi/cloudup/gce"
 )
 
+func TestDumpManagedInstanceSSHUser(t *testing.T) {
+	const (
+		project = "testproject"
+		zone    = "us-test1-a"
+		key     = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBoB6Gtu8zPAPO1yF4OwysWUD8ZSEQYzMpOT0YvF9qJV user@example"
+		ubuntu  = "https://www.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-2404"
+		custom  = "https://www.googleapis.com/compute/v1/projects/testproject/global/images/custom"
+	)
+	sshKeys := func(value string) *compute.MetadataItems {
+		return &compute.MetadataItems{Key: "ssh-keys", Value: &value}
+	}
+	startupScript := "other: " + key
+	tests := []struct {
+		name     string
+		metadata *compute.Metadata
+		image    string
+		wantUser string
+	}{
+		{
+			name:     "provisioned login overrides custom image",
+			metadata: &compute.Metadata{Items: []*compute.MetadataItems{sshKeys("ubuntu: " + key)}},
+			image:    custom,
+			wantUser: "ubuntu",
+		},
+		{
+			name: "same login on multiple lines amid malformed entries",
+			metadata: &compute.Metadata{Items: []*compute.MetadataItems{
+				nil, {Key: "ssh-keys"}, {Key: "startup-script", Value: &startupScript},
+				sshKeys("missing colon\nother: not-a-key\nops-user: " + key + "\r\n\nops-user:" + key + " note:2\n"),
+			}},
+			image:    ubuntu,
+			wantUser: "ops-user",
+		},
+		{
+			name:     "multiple logins in one item",
+			metadata: &compute.Metadata{Items: []*compute.MetadataItems{sshKeys("alice: " + key + "\nbob: " + key)}},
+			image:    ubuntu,
+			wantUser: "ubuntu",
+		},
+		{
+			name:     "multiple logins across items",
+			metadata: &compute.Metadata{Items: []*compute.MetadataItems{sshKeys("alice: " + key), sshKeys("bob: " + key)}},
+			image:    custom,
+			wantUser: "admin",
+		},
+		{
+			name:     "unsafe login",
+			metadata: &compute.Metadata{Items: []*compute.MetadataItems{sshKeys("-oProxyCommand=bad: " + key)}},
+			image:    custom,
+			wantUser: "admin",
+		},
+		{
+			name:     "missing metadata",
+			image:    ubuntu,
+			wantUser: "ubuntu",
+		},
+		{
+			name:     "malformed keys and no source image",
+			metadata: &compute.Metadata{Items: []*compute.MetadataItems{sshKeys("alice:\nbob: ssh-ed25519 invalid\ncarol: dave: " + key)}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cloud := gcemock.InstallMockGCECloud("us-test1", project)
+			disk := &compute.Disk{Name: "boot", SourceImage: tt.image}
+			if _, err := cloud.Compute().Disks().Insert(project, zone, disk); err != nil {
+				t.Fatal(err)
+			}
+			instance := &compute.Instance{
+				Name:     "node",
+				Metadata: tt.metadata,
+				Disks:    []*compute.AttachedDisk{{Boot: true, Source: disk.SelfLink}},
+			}
+			if _, err := cloud.Compute().Instances().Insert(project, zone, instance); err != nil {
+				t.Fatal(err)
+			}
+			op := &resources.DumpOperation{Context: t.Context(), Cloud: cloud, Dump: &resources.Dump{}}
+			r := &resources.Resource{Obj: &compute.ManagedInstance{
+				Instance: "https://www.googleapis.com/compute/v1/projects/" + project + "/zones/" + zone + "/instances/node",
+			}}
+			if err := DumpManagedInstance(op, r); err != nil {
+				t.Fatal(err)
+			}
+			if len(op.Dump.Instances) != 1 {
+				t.Fatalf("got %d instances, want 1", len(op.Dump.Instances))
+			}
+			got := op.Dump.Instances[0]
+			if got.SSHUser != tt.wantUser {
+				t.Errorf("SSH user %q, want %q", got.SSHUser, tt.wantUser)
+			}
+		})
+	}
+}
+
 func TestNameMatch(t *testing.T) {
 	grid := []struct {
 		Name  string
