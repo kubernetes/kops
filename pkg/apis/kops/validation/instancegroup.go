@@ -106,6 +106,7 @@ func ValidateInstanceGroup(g *kops.InstanceGroup, cloud fi.Cloud, strict bool) f
 			allErrs = append(allErrs, validateKubeletPackagesConfig(g.Spec.Kubelet.Packages, field.NewPath("spec", "kubelet", "packages"))...)
 		}
 		allErrs = append(allErrs, validateTaints(g.Spec.Kubelet.Taints, field.NewPath("spec", "kubelet", "taints"))...)
+		allErrs = append(allErrs, validateKubeletSettings(g.Spec.Kubelet, field.NewPath("spec", "kubelet"))...)
 	}
 
 	if strict && g.Spec.Image == "" {

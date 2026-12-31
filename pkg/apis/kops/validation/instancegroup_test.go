@@ -19,6 +19,7 @@ package validation
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"k8s.io/kops/pkg/nodeidentity/aws"
 
@@ -1838,6 +1839,59 @@ func TestValidateInstanceGroupKubeletCgroupDriver(t *testing.T) {
 		}
 		errs := ValidateInstanceGroup(ig, nil, false)
 		testErrors(t, g.CgroupDriver, errs, g.ExpectedErrors)
+	}
+}
+
+func TestValidateInstanceGroupKubeletSettings(t *testing.T) {
+	grid := []struct {
+		Description    string
+		Kubelet        kops.KubeletConfigSpec
+		ExpectedErrors []string
+	}{
+		{
+			Description:    "unset",
+			Kubelet:        kops.KubeletConfigSpec{},
+			ExpectedErrors: []string{},
+		},
+		{
+			Description:    "valid values",
+			Kubelet:        kops.KubeletConfigSpec{TopologyManagerPolicy: "best-effort", LogFormat: "json", CrashLoopBackOffMaxContainerRestartPeriod: &v1.Duration{Duration: time.Minute}},
+			ExpectedErrors: []string{},
+		},
+		{
+			Description:    "unknown topologyManagerPolicy",
+			Kubelet:        kops.KubeletConfigSpec{TopologyManagerPolicy: "single-numa"},
+			ExpectedErrors: []string{"Unsupported value::spec.kubelet.topologyManagerPolicy"},
+		},
+		{
+			Description:    "unknown logFormat",
+			Kubelet:        kops.KubeletConfigSpec{LogFormat: "yaml"},
+			ExpectedErrors: []string{"Unsupported value::spec.kubelet.logFormat"},
+		},
+		{
+			Description:    "crashLoopBackOffMaxContainerRestartPeriod below the minimum",
+			Kubelet:        kops.KubeletConfigSpec{CrashLoopBackOffMaxContainerRestartPeriod: &v1.Duration{Duration: 500 * time.Millisecond}},
+			ExpectedErrors: []string{"Invalid value::spec.kubelet.crashLoopBackOffMaxContainerRestartPeriod"},
+		},
+		{
+			Description:    "crashLoopBackOffMaxContainerRestartPeriod above the maximum",
+			Kubelet:        kops.KubeletConfigSpec{CrashLoopBackOffMaxContainerRestartPeriod: &v1.Duration{Duration: 301 * time.Second}},
+			ExpectedErrors: []string{"Invalid value::spec.kubelet.crashLoopBackOffMaxContainerRestartPeriod"},
+		},
+	}
+
+	for _, g := range grid {
+		ig := &kops.InstanceGroup{
+			ObjectMeta: v1.ObjectMeta{
+				Name: "nodes",
+			},
+			Spec: kops.InstanceGroupSpec{
+				Role:    kops.InstanceGroupRoleNode,
+				Kubelet: &g.Kubelet,
+			},
+		}
+		errs := ValidateInstanceGroup(ig, nil, false)
+		testErrors(t, g.Description, errs, g.ExpectedErrors)
 	}
 }
 
