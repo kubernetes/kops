@@ -61,7 +61,11 @@ func (m *MockClient) mockFloatingIPs() {
 			if floatingIPID == "" {
 				r.ParseForm()
 				m.listFloatingIPs(w, r.Form)
+			} else {
+				m.getFloatingIp(w, floatingIPID)
 			}
+		case http.MethodPut:
+			m.updateFloatingIp(w, floatingIPID, r)
 		case http.MethodPost:
 			m.createFloatingIp(w, r)
 		default:
@@ -77,6 +81,9 @@ func (m *MockClient) listFloatingIPs(w http.ResponseWriter, vals url.Values) {
 
 	floatingips := make([]floatingips.FloatingIP, 0)
 	for _, p := range m.floatingips {
+		if portID := vals.Get("port_id"); portID != "" && p.PortID != portID {
+			continue
+		}
 		floatingips = append(floatingips, p)
 	}
 	resp := floatingIPListResponse{
@@ -88,6 +95,54 @@ func (m *MockClient) listFloatingIPs(w http.ResponseWriter, vals url.Values) {
 	}
 	_, err = w.Write(respB)
 	if err != nil {
+		panic("failed to write body")
+	}
+}
+
+func (m *MockClient) getFloatingIp(w http.ResponseWriter, floatingIPID string) {
+	f, ok := m.floatingips[floatingIPID]
+	if !ok {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	resp := floatingIPGetResponse{
+		FloatingIP: f,
+	}
+	respB, err := json.Marshal(resp)
+	if err != nil {
+		panic(fmt.Sprintf("failed to marshal %+v", resp))
+	}
+	if _, err := w.Write(respB); err != nil {
+		panic("failed to write body")
+	}
+}
+
+func (m *MockClient) updateFloatingIp(w http.ResponseWriter, floatingIPID string, r *http.Request) {
+	f, ok := m.floatingips[floatingIPID]
+	if !ok {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	var update struct {
+		FloatingIP floatingips.UpdateOpts `json:"floatingip"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&update); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if update.FloatingIP.PortID != nil {
+		f.PortID = *update.FloatingIP.PortID
+	}
+	m.floatingips[floatingIPID] = f
+
+	resp := floatingIPGetResponse{
+		FloatingIP: f,
+	}
+	respB, err := json.Marshal(resp)
+	if err != nil {
+		panic(fmt.Sprintf("failed to marshal %+v", resp))
+	}
+	if _, err := w.Write(respB); err != nil {
 		panic("failed to write body")
 	}
 }

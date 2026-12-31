@@ -216,6 +216,12 @@ func (c *RollingUpdateCluster) rollingUpdateInstanceGroup(ctx context.Context, g
 					if maxSurge > len(update)-skippedNodes {
 						maxSurge = len(update) - skippedNodes
 					}
+				} else if c.Cluster.GetCloudProvider() == api.CloudProviderOpenstack {
+					// OpenStack has no group capacity, so provision the
+					// replacement before the validation below counts the group.
+					if err := c.reconcileInstanceGroup(ctx); err != nil {
+						return err
+					}
 				}
 
 				// If noneReady, wait until after one node is detached and its replacement validates

@@ -138,7 +138,12 @@ func (m *MockClient) mockServers() {
 			}
 			m.getServer(w, serverID)
 		case http.MethodPost:
-			m.createServer(w, r)
+			if strings.HasSuffix(r.URL.Path, "/metadata") {
+				// Nova's metadata update endpoint is POST /servers/{id}/metadata.
+				m.updateServerMetadata(w, strings.TrimSuffix(serverID, "/metadata"), r)
+			} else {
+				m.createServer(w, r)
+			}
 		case http.MethodDelete:
 			m.deleteServer(w, serverID)
 		default:
@@ -194,6 +199,41 @@ func (m *MockClient) deleteServer(w http.ResponseWriter, serverID string) {
 		w.WriteHeader(http.StatusNoContent)
 	} else {
 		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+// updateServerMetadata merges new metadata into an existing server, mirroring
+// Nova's POST /servers/{id}/metadata behaviour.
+func (m *MockClient) updateServerMetadata(w http.ResponseWriter, serverID string, r *http.Request) {
+	server, ok := m.servers[serverID]
+	if !ok {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+
+	var req struct {
+		Metadata map[string]string `json:"metadata"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if server.Metadata == nil {
+		server.Metadata = make(map[string]string)
+	}
+	for k, v := range req.Metadata {
+		server.Metadata[k] = v
+	}
+	m.servers[serverID] = server
+
+	jsonResponse, err := json.Marshal(struct {
+		Metadata map[string]string `json:"metadata"`
+	}{server.Metadata})
+	if err != nil {
+		panic(fmt.Sprintf("failed to marshal %+v", server.Metadata))
+	}
+	if _, err := w.Write(jsonResponse); err != nil {
+		panic("failed to write body")
 	}
 }
 

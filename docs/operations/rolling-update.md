@@ -131,6 +131,12 @@ Masters are unable to surge. Any cluster-wide default setting will be ignored fo
 groups of role "Master". Setting this value on the InstanceGroupSpec for an instance group of
 role "Master" will result in an API validation error.
 
+On OpenStack surging is supported for instance groups, but it is opt-in: surging replaces the
+instance "in place", by provisioning a replacement that gets a fresh port (and thus a fresh IP
+address) before the old instance is drained and terminated. Any floating IP that was bound to
+the old instance moves to the replacement after it has been terminated. If your instance group
+needs stable IP addresses across rolling updates, leave `maxSurge` at its default.
+
 For example, to add a maximum of two additional instances to the group during a rolling update,
 allowing two to be updated in parallel:
 

@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gophercloud/gophercloud/v2/openstack/compute/v2/flavors"
@@ -29,6 +30,7 @@ import (
 	"github.com/gophercloud/gophercloud/v2/openstack/compute/v2/servers"
 	"github.com/gophercloud/gophercloud/v2/openstack/loadbalancer/v2/loadbalancers"
 	v2pools "github.com/gophercloud/gophercloud/v2/openstack/loadbalancer/v2/pools"
+	l3floatingip "github.com/gophercloud/gophercloud/v2/openstack/networking/v2/extensions/layer3/floatingips"
 	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/ports"
 	"golang.org/x/sync/errgroup"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -50,6 +52,11 @@ const (
 	defaultActiveTimeout = time.Second * 120
 	activeStatus         = "ACTIVE"
 	errorStatus          = "ERROR"
+
+	// surgePortSuffix is appended when detaching a surge source's ports, so
+	// they stop matching their slot's port task; they are deleted with the
+	// instance.
+	surgePortSuffix = "-kops-surge"
 )
 
 // floatingBackoff is the backoff strategy for listing openstack floatingips
@@ -193,6 +200,26 @@ func (c *openstackCloud) DeleteInstanceWithID(instanceID string) error {
 }
 
 func deleteInstanceWithID(c OpenstackCloud, instanceID string) error {
+	// A detached surge source's ports were renamed out of their slot's
+	// port-task names, so nothing deletes them with the server; clean them up
+	// here and hand the floating IP to the replacement.
+	var surgePorts []ports.Port
+	var slotPortName string
+	var surgeSource bool
+	if server, err := c.GetInstance(instanceID); err == nil && serverIsDetached(server) {
+		surgeSource = true
+		if kopsName, ok := server.Metadata[TagKopsName]; ok && kopsName != "" {
+			slotPortName = "port-" + kopsName
+		}
+		if plist, err := c.ListPorts(ports.ListOpts{DeviceID: instanceID}); err == nil {
+			for _, p := range plist {
+				if strings.HasSuffix(p.Name, surgePortSuffix) {
+					surgePorts = append(surgePorts, p)
+				}
+			}
+		}
+	}
+
 	done, err := vfs.RetryWithBackoff(instanceDeleteBackoff, func() (bool, error) {
 		err := servers.Delete(context.TODO(), c.ComputeClient(), instanceID).ExtractErr()
 		if err != nil && !isNotFound(err) {
@@ -206,9 +233,45 @@ func deleteInstanceWithID(c OpenstackCloud, instanceID string) error {
 	if err != nil {
 		return err
 	} else if done {
+		cleanupSurgeSource(c, surgeSource, surgePorts, slotPortName)
 		return nil
 	} else {
 		return wait.ErrWaitTimeout
+	}
+}
+
+// cleanupSurgeSource deletes a deleted surge source's renamed ports and moves
+// their floating IP to the replacement. Best effort: cleanup failures must not
+// fail the roll.
+func cleanupSurgeSource(c OpenstackCloud, surgeSource bool, surgePorts []ports.Port, slotPortName string) {
+	if !surgeSource {
+		return
+	}
+	for _, p := range surgePorts {
+		if err := c.DeletePort(p.ID); err != nil && !isNotFound(err) {
+			klog.Warningf("Failed to delete surge port %q: %v", p.ID, err)
+			continue
+		}
+		fips, err := c.ListL3FloatingIPs(l3floatingip.ListOpts{PortID: p.ID})
+		if err != nil {
+			klog.Warningf("Failed to list floating IPs of surge port %q: %v", p.ID, err)
+			continue
+		}
+		if len(fips) == 0 || slotPortName == "" {
+			continue
+		}
+		newPorts, err := c.ListPorts(ports.ListOpts{Name: slotPortName})
+		if err != nil || len(newPorts) != 1 {
+			klog.Warningf("Failed to find replacement port for %q: %v", slotPortName, err)
+			continue
+		}
+		for _, fip := range fips {
+			if _, err := l3floatingip.Update(context.TODO(), c.NetworkingClient(), fip.ID, l3floatingip.UpdateOpts{
+				PortID: &newPorts[0].ID,
+			}).Extract(); err != nil {
+				klog.Warningf("Failed to move floating IP %q to replacement port: %v", fip.ID, err)
+			}
+		}
 	}
 }
 
@@ -305,14 +368,48 @@ func drainSingleLB(c OpenstackCloud, lb loadbalancers.LoadBalancer, instanceName
 	return nil
 }
 
-// DetachInstance is not implemented yet. It needs to cause a cloud instance to no longer be counted against the group's size limits.
+// serverIsDetached reports whether the server carries the surge detached marker.
+func serverIsDetached(server *servers.Server) bool {
+	return server != nil && server.Metadata[TagDetached] == "true"
+}
+
+// DetachInstance frees the instance's slot so the apply provisions a
+// replacement while it is still running; the instance keeps its identity until
+// the rolling update drains and terminates it.
 func (c *openstackCloud) DetachInstance(i *cloudinstances.CloudInstance) error {
 	return detachInstance(c, i)
 }
 
 func detachInstance(c OpenstackCloud, i *cloudinstances.CloudInstance) error {
-	klog.V(8).Info("openstack cloud provider DetachInstance not implemented yet")
-	return fmt.Errorf("openstack cloud provider does not support surging")
+	server, err := c.GetInstance(i.ID)
+	if err != nil {
+		return fmt.Errorf("error getting instance %q for detach: %w", i.ID, err)
+	}
+	if serverIsDetached(server) {
+		return nil
+	}
+
+	if _, err := servers.UpdateMetadata(context.TODO(), c.ComputeClient(), i.ID, servers.MetadataOpts{TagDetached: "true"}).Extract(); err != nil {
+		return fmt.Errorf("error marking instance %q as detached: %w", i.ID, err)
+	}
+
+	// Rename the ports out of the slot's port-task names so the replacement
+	// gets a fresh port; the ports stay attached and keep serving.
+	attachedPorts, err := c.ListPorts(ports.ListOpts{DeviceID: i.ID})
+	if err != nil {
+		return fmt.Errorf("error listing ports of instance %q: %w", i.ID, err)
+	}
+	for _, p := range attachedPorts {
+		if strings.HasSuffix(p.Name, surgePortSuffix) {
+			continue
+		}
+		newName := p.Name + surgePortSuffix
+		if _, err := c.UpdatePort(p.ID, ports.UpdateOpts{Name: &newName}); err != nil {
+			return fmt.Errorf("error renaming port %q of instance %q: %w", p.ID, i.ID, err)
+		}
+	}
+
+	return nil
 }
 
 func (c *openstackCloud) GetInstance(id string) (*servers.Server, error) {

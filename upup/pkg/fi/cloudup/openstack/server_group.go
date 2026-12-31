@@ -112,7 +112,10 @@ func osBuildCloudInstanceGroup(c OpenstackCloud, cluster *kops.Cluster, ig *kops
 		generationName := fmt.Sprintf("%d-%d", cluster.GetGeneration(), ig.Generation)
 
 		status := cloudinstances.CloudInstanceStatusUpToDate
-		if generationName != observedName || instance.Status == errorStatus {
+		if serverIsDetached(&instance) {
+			// Detached instances are drained last and not counted against the group size.
+			status = cloudinstances.CloudInstanceStatusDetached
+		} else if generationName != observedName || instance.Status == errorStatus {
 			status = cloudinstances.CloudInstanceStatusNeedsUpdate
 		}
 		cm, err := cg.NewCloudInstance(instance.ID, status, nodeMap[instance.ID])

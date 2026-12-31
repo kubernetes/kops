@@ -71,9 +71,11 @@ const (
 	TagKopsNetwork           = "KopsNetwork"
 	TagKopsName              = "KopsName"
 	TagKopsRole              = "KopsRole"
-	ResourceTypePort         = "ports"
-	ResourceTypeNetwork      = "networks"
-	ResourceTypeSubnet       = "subnets"
+	// TagDetached marks a surge source: its slot task ignores it, and it is drained last.
+	TagDetached         = "KopsDetached"
+	ResourceTypePort    = "ports"
+	ResourceTypeNetwork = "networks"
+	ResourceTypeSubnet  = "subnets"
 )
 
 // readBackoff is the backoff strategy for openstack read retries.
