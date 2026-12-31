@@ -60,6 +60,8 @@ type fakeObjectContainers struct {
 	Int32 *int32 `json:"int32"`
 	Int64 *int64 `json:"int64"`
 
+	Uint32Pointer *uint32 `json:"uint32Pointer"`
+
 	Env []kops.EnvVar `json:"env"`
 
 	Duration *metav1.Duration `json:"duration"`
@@ -157,6 +159,13 @@ func TestSet(t *testing.T) {
 			Expected: "{ 'spec': { 'containers': [ { 'intPointer': 123 } ] } }",
 			Path:     "spec.containers[0].intPointer",
 			Value:    "123",
+		},
+		{
+			Name:     "set uint32 pointer",
+			Input:    "{ 'spec': { 'containers': [ {} ] } }",
+			Expected: "{ 'spec': { 'containers': [ { 'uint32Pointer': 4294967295 } ] } }",
+			Path:     "spec.containers[0].uint32Pointer",
+			Value:    "4294967295",
 		},
 		{
 			Name:     "set int32 pointer",
@@ -340,6 +349,22 @@ func TestSetInvalidPath(t *testing.T) {
 
 			if err.Error() != g.ExpectedError {
 				t.Fatalf("Expected Error: %s\n Actual Error: %s", g.ExpectedError, err.Error())
+			}
+		})
+	}
+}
+
+func TestSetInvalidUnsignedValue(t *testing.T) {
+	for _, value := range []string{"-1", "4294967296", "abc"} {
+		t.Run(value, func(t *testing.T) {
+			c := &fakeObject{}
+			err := reflectutils.SetString(c, "spec.containers[0].uint32Pointer", value)
+			if err == nil {
+				t.Fatalf("expected error setting uint32 to %q, got value %v", value, *c.Spec.Containers[0].Uint32Pointer)
+			}
+			expected := fmt.Sprintf("cannot interpret %q value as uint32", value)
+			if !strings.Contains(err.Error(), expected) {
+				t.Fatalf("Expected Error containing: %s\n Actual Error: %s", expected, err.Error())
 			}
 		})
 	}
