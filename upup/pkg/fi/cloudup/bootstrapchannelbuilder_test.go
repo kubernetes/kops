@@ -113,6 +113,13 @@ func TestBootstrapChannelBuilder_InstanceGroupAddonsWhenUpdatingOthers(t *testin
 			Containerd: &kopsapi.ContainerdConfig{GVisor: &kopsapi.GVisorConfig{Enabled: new(true)}},
 		},
 	}
+	kataNodes := &kopsapi.InstanceGroup{
+		ObjectMeta: metav1.ObjectMeta{Name: "kata-nodes"},
+		Spec: kopsapi.InstanceGroupSpec{
+			Role:       kopsapi.InstanceGroupRoleNode,
+			Containerd: &kopsapi.ContainerdConfig{Kata: &kopsapi.KataConfig{Enabled: new(true)}},
+		},
+	}
 	kopsModel := &model.KopsModelContext{
 		IAMModelContext: iam.IAMModelContext{
 			Cluster:      cluster,
@@ -120,7 +127,7 @@ func TestBootstrapChannelBuilder_InstanceGroupAddonsWhenUpdatingOthers(t *testin
 			AWSPartition: "aws-test",
 		},
 		Region:            "us-east-1",
-		AllInstanceGroups: []*kopsapi.InstanceGroup{controlPlane, gpuNodes, gvisorNodes},
+		AllInstanceGroups: []*kopsapi.InstanceGroup{controlPlane, gpuNodes, gvisorNodes, kataNodes},
 		InstanceGroups:    []*kopsapi.InstanceGroup{controlPlane},
 	}
 
@@ -139,7 +146,7 @@ func TestBootstrapChannelBuilder_InstanceGroupAddonsWhenUpdatingOthers(t *testin
 		t.Fatalf("error from BootstrapChannelBuilder Build: %v", err)
 	}
 
-	for _, addon := range []string{"nvidia.addons.k8s.io-k8s-1.16", "gvisor.addons.k8s.io-k8s-1.20"} {
+	for _, addon := range []string{"nvidia.addons.k8s.io-k8s-1.16", "gvisor.addons.k8s.io-k8s-1.20", "kata.addons.k8s.io-k8s-1.20"} {
 		if c.Tasks["AddonManifest/"+cluster.ObjectMeta.Name+"-addons-"+addon] == nil {
 			t.Errorf("addon %q is not in the channel", addon)
 		}

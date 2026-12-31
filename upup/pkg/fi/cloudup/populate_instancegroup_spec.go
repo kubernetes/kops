@@ -244,6 +244,14 @@ func PopulateInstanceGroupSpec(cluster *kops.Cluster, input *kops.InstanceGroup,
 		ig.Spec.NodeLabels["kops.k8s.io/gvisor"] = "1"
 	}
 
+	// Label nodes that have Kata Containers enabled so the RuntimeClass nodeSelector works.
+	if ig.HasKata() {
+		if ig.Spec.NodeLabels == nil {
+			ig.Spec.NodeLabels = make(map[string]string)
+		}
+		ig.Spec.NodeLabels["kops.k8s.io/kata"] = "1"
+	}
+
 	if ig.Spec.Manager == "" {
 		ig.Spec.Manager = kops.InstanceManagerCloudGroup
 	}

@@ -180,6 +180,44 @@ func TestNewConfigGVisorWorkerOnly(t *testing.T) {
 	}
 }
 
+func TestNewConfigKataWorkerOnly(t *testing.T) {
+	cluster := &kops.Cluster{
+		Spec: kops.ClusterSpec{
+			KubernetesVersion:     "1.32.0",
+			KubeAPIServer:         &kops.KubeAPIServerConfig{},
+			KubeControllerManager: &kops.KubeControllerManagerConfig{},
+			KubeScheduler:         &kops.KubeSchedulerConfig{},
+			Networking:            kops.NetworkingSpec{Calico: &kops.CalicoNetworkingSpec{}},
+		},
+	}
+	cluster.Name = "test.example.com"
+
+	worker := &kops.InstanceGroup{
+		Spec: kops.InstanceGroupSpec{
+			Role:       kops.InstanceGroupRoleNode,
+			Containerd: &kops.ContainerdConfig{Kata: &kops.KataConfig{Enabled: new(true)}},
+		},
+	}
+	cfg, _ := NewConfig(cluster, worker)
+	if cfg.Kata == nil || *cfg.Kata.Version != kops.KataDefaultVersion || cfg.Kata.Hypervisor != kops.KataDefaultHypervisor {
+		t.Fatalf("unexpected worker Kata config: %+v", cfg.Kata)
+	}
+	if cfg.ContainerdConfig == nil || cfg.ContainerdConfig.Kata == nil {
+		t.Fatalf("expected ContainerdConfig.Kata to be set on worker")
+	}
+
+	cp := &kops.InstanceGroup{
+		Spec: kops.InstanceGroupSpec{
+			Role:       kops.InstanceGroupRoleControlPlane,
+			Containerd: &kops.ContainerdConfig{Kata: &kops.KataConfig{Enabled: new(true)}},
+		},
+	}
+	cpCfg, _ := NewConfig(cluster, cp)
+	if cpCfg.Kata != nil || (cpCfg.ContainerdConfig != nil && cpCfg.ContainerdConfig.Kata != nil) {
+		t.Fatalf("expected Kata config to be stripped on control plane: %+v", cpCfg.Kata)
+	}
+}
+
 func TestNewConfigNvidiaInstanceGroupOverrideDoesNotLeak(t *testing.T) {
 	cluster := &kops.Cluster{
 		Spec: kops.ClusterSpec{

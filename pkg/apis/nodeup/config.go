@@ -110,6 +110,8 @@ type Config struct {
 	NvidiaGPU *kops.NvidiaGPUConfig `json:",omitempty"`
 	// GVisor contains the configuration for gVisor sandboxed runtime
 	GVisor *kops.GVisorConfig `json:",omitempty"`
+	// Kata contains the configuration for Kata Containers runtime
+	Kata *kops.KataConfig `json:",omitempty"`
 
 	// AWS-specific
 	// DisableSecurityGroupIngress disables the Cloud Controller Manager's creation
@@ -299,6 +301,7 @@ func NewConfig(cluster *kops.Cluster, instanceGroup *kops.InstanceGroup) (*Confi
 	}
 
 	config.GVisor = buildGVisorConfig(instanceGroup)
+	config.Kata = buildKataConfig(instanceGroup)
 
 	config.KubeProxy = buildKubeProxy(cluster, instanceGroup)
 
@@ -496,6 +499,9 @@ func buildContainerdConfig(cluster *kops.Cluster, instanceGroup *kops.InstanceGr
 	if !instanceGroup.HasGVisor() {
 		config.GVisor = nil
 	}
+	if !instanceGroup.HasKata() {
+		config.Kata = nil
+	}
 	return config
 }
 
@@ -526,6 +532,23 @@ func buildGVisorConfig(instanceGroup *kops.InstanceGroup) *kops.GVisorConfig {
 	config := instanceGroup.Spec.Containerd.GVisor.DeepCopy()
 	if config.Platform == "" {
 		config.Platform = kops.GVisorDefaultPlatform
+	}
+
+	return config
+}
+
+// buildKataConfig builds Kata Containers configuration for instance group
+func buildKataConfig(instanceGroup *kops.InstanceGroup) *kops.KataConfig {
+	if !instanceGroup.HasKata() {
+		return nil
+	}
+
+	config := instanceGroup.Spec.Containerd.Kata.DeepCopy()
+	if config.Version == nil || *config.Version == "" {
+		config.Version = new(kops.KataDefaultVersion)
+	}
+	if config.Hypervisor == "" {
+		config.Hypervisor = kops.KataDefaultHypervisor
 	}
 
 	return config

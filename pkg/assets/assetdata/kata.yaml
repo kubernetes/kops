@@ -1,0 +1,8 @@
+filestores:
+- base: https://github.com/kata-containers/kata-containers/releases/download/
+
+files:
+- name: 4.4.0/kata-static-4.4.0-amd64.tar.zst
+  sha256: ccbc0cbc591089d0c57012b78da64b23ef43e0bac0f869dc7bfebe8588c33986
+- name: 4.4.0/kata-static-4.4.0-arm64.tar.zst
+  sha256: 9dd4407d4b756858fe9ce33322a605f5a932743839a8ec47108e8513dcc3aaa3

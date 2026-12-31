@@ -29,6 +29,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -311,6 +312,7 @@ func (c *NodeUpCommand) Run(out io.Writer) error {
 	loader.Builders = append(loader.Builders, &model.PackagesBuilder{NodeupModelContext: modelContext})
 	loader.Builders = append(loader.Builders, &model.NvidiaBuilder{NodeupModelContext: modelContext})
 	loader.Builders = append(loader.Builders, &model.GVisorBuilder{NodeupModelContext: modelContext})
+	loader.Builders = append(loader.Builders, &model.KataBuilder{NodeupModelContext: modelContext})
 	loader.Builders = append(loader.Builders, &model.SecretBuilder{NodeupModelContext: modelContext})
 	loader.Builders = append(loader.Builders, &model.FirewallBuilder{NodeupModelContext: modelContext})
 	loader.Builders = append(loader.Builders, &model.SysctlBuilder{NodeupModelContext: modelContext})
@@ -666,6 +668,17 @@ func loadKernelModules(context *model.NodeupModelContext, distribution distribut
 			err := modprobe("nf_conntrack")
 			if err != nil {
 				klog.Warningf("error loading nf_conntrack module: %v", err)
+			}
+		}
+	}
+	if context.InstallKataRuntime() {
+		kataModules := []string{"kvm", "vhost", "vhost_net", "vhost_vsock"}
+		if runtime.GOARCH == "amd64" {
+			kataModules = append(kataModules, "kvm_intel", "kvm_amd")
+		}
+		for _, mod := range kataModules {
+			if err := modprobe(mod); err != nil {
+				klog.V(2).Infof("optional Kata kernel module %s not loaded: %v", mod, err)
 			}
 		}
 	}

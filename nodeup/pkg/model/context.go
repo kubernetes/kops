@@ -589,6 +589,14 @@ func (c *NodeupModelContext) InstallGVisorRuntime() bool {
 		fi.ValueOf(c.NodeupConfig.GVisor.Enabled)
 }
 
+// InstallKataRuntime returns true if the Kata Containers runtime should be installed.
+func (c *NodeupModelContext) InstallKataRuntime() bool {
+	return c.BootConfig != nil &&
+		c.BootConfig.InstanceGroupRole.HasNode() &&
+		c.NodeupConfig.Kata != nil &&
+		fi.ValueOf(c.NodeupConfig.Kata.Enabled)
+}
+
 // CloudProvider returns the cloud provider we are running on
 func (c *NodeupModelContext) CloudProvider() kops.CloudProviderID {
 	return c.BootConfig.CloudProvider

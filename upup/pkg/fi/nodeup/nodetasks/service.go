@@ -88,7 +88,7 @@ func (s *Service) GetDependencies(tasks map[string]fi.NodeupTask) []fi.NodeupTas
 		// launching a custom Kubernetes build), they all depend on
 		// the "docker.service" Service task.
 		switch v := v.(type) {
-		case *Package, *AptSource, *UserTask, *GroupTask, *Chattr, *BindMount, *Prefix, *UpdateEtcHostsTask:
+		case *Package, *AptSource, *ExtractArchive, *UserTask, *GroupTask, *Chattr, *BindMount, *Prefix, *UpdateEtcHostsTask:
 			deps = append(deps, v)
 		case *Service, *PullImageTask, *IssueCert, *BootstrapClientTask, *KubeConfig:
 			// ignore

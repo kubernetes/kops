@@ -2043,6 +2043,10 @@ func validateContainerdConfig(cluster *kops.Cluster, config *kops.ContainerdConf
 		allErrs = append(allErrs, validateGVisorConfig(config.GVisor, fldPath.Child("gvisor"), inClusterConfig)...)
 	}
 
+	if config.Kata != nil {
+		allErrs = append(allErrs, validateKataConfig(config.Kata, fldPath.Child("kata"), inClusterConfig)...)
+	}
+
 	return allErrs
 }
 
@@ -2243,6 +2247,27 @@ func validateGVisorConfig(config *kops.GVisorConfig, fldPath *field.Path, inClus
 	case "", "systrap", "kvm":
 	default:
 		allErrs = append(allErrs, field.NotSupported(fldPath.Child("platform"), config.Platform, []string{"kvm", "systrap"}))
+	}
+	return allErrs
+}
+
+func validateKataConfig(config *kops.KataConfig, fldPath *field.Path, inClusterConfig bool) (allErrs field.ErrorList) {
+	if inClusterConfig {
+		allErrs = append(allErrs, field.Forbidden(fldPath, "Kata can only be configured on instance groups"))
+	}
+	if config.Version != nil {
+		v := strings.TrimPrefix(fi.ValueOf(config.Version), "v")
+		if _, err := semver.Parse(v); err != nil {
+			allErrs = append(allErrs, field.Invalid(fldPath.Child("version"), fi.ValueOf(config.Version), "unable to parse version"))
+		}
+	}
+	if config.Packages != nil {
+		allErrs = append(allErrs, validatePackagesConfig(config.Packages, fldPath.Child("packages"))...)
+	}
+	switch config.Hypervisor {
+	case "", "clh", "qemu":
+	default:
+		allErrs = append(allErrs, field.NotSupported(fldPath.Child("hypervisor"), config.Hypervisor, []string{"clh", "qemu"}))
 	}
 	return allErrs
 }

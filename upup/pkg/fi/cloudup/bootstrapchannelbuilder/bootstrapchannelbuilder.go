@@ -637,6 +637,30 @@ func (b *BootstrapChannelBuilder) buildAddons(c *fi.CloudupModelBuilderContext) 
 		}
 	}
 
+	igKata := false
+	for _, ig := range b.AllInstanceGroups {
+		if ig.HasKata() {
+			igKata = true
+			break
+		}
+	}
+
+	if igKata {
+		key := "kata.addons.k8s.io"
+
+		{
+			location := key + "/k8s-1.20.yaml"
+			id := "k8s-1.20"
+
+			addons.Add(&channelsapi.AddonSpec{
+				Name:     new(key),
+				Selector: map[string]string{"k8s-addon": key},
+				Manifest: new(location),
+				Id:       id,
+			})
+		}
+	}
+
 	if b.Cluster.Spec.CloudProvider.AWS != nil {
 		if b.Cluster.Spec.CloudProvider.AWS.LoadBalancerController != nil && fi.ValueOf(b.Cluster.Spec.CloudProvider.AWS.LoadBalancerController.Enabled) {
 
