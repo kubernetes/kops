@@ -131,8 +131,13 @@ func Test_SchedulingOrchestration_ClusterAutoscaling(t *testing.T) {
 				"kubectl get pods -n %s -l app=cluster-autoscaling-workload -o name",
 				ns,
 			))
+			// The kubelet cannot serve logs until the container has written its log file,
+			// which can lag the pod becoming ready.
 			for _, podName := range strings.Split(strings.TrimSpace(podListResult.Stdout()), "\n") {
-				h.ShellExec(fmt.Sprintf("kubectl logs -n %s %s --tail=5", ns, podName))
+				h.ShellExec(fmt.Sprintf(
+					"for i in $(seq 1 12); do kubectl logs -n %s %s --tail=5 && exit 0; sleep 5; done; exit 1",
+					ns, podName,
+				))
 			}
 
 			h.Success("Cluster autoscaler scaled up GPU nodes from %d to accommodate %d GPU pods", len(initialGPUNodes), targetReplicas)
@@ -142,11 +147,18 @@ func Test_SchedulingOrchestration_ClusterAutoscaling(t *testing.T) {
 		h.Logf("## Scale down and verify cluster scale-down")
 		h.ShellExec(fmt.Sprintf("kubectl scale deployment/cluster-autoscaling-workload -n %s --replicas=0", ns))
 
+		// The autoscaler cordons a node before terminating it, and the Node object outlives
+		// the instance by several minutes, so only schedulable nodes count as remaining.
+		listSchedulableGPUNodes := func() []string {
+			result := h.ShellExec("kubectl get nodes -l nvidia.com/gpu.present=true --field-selector spec.unschedulable=false -o name")
+			return strings.Split(strings.TrimSpace(result.Stdout()), "\n")
+		}
+
 		h.Logf("Waiting for cluster to scale down (this may take several minutes)...")
 		var scaledDown bool
 		const scaleDownMaxAttempts = 40 // 40 * 30s = 20 minutes
 		for attempt := 1; attempt <= scaleDownMaxAttempts; attempt++ {
-			currentGPUNodes := listGPUNodes()
+			currentGPUNodes := listSchedulableGPUNodes()
 
 			if len(currentGPUNodes) <= len(initialGPUNodes) {
 				h.Logf("Cluster scaled down: GPU nodes decreased to %d on attempt %d", len(currentGPUNodes), attempt)
