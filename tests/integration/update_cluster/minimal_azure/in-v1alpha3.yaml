@@ -15,6 +15,8 @@ spec:
   authorization:
     rbac: {}
   channel: stable
+  cloudControllerManager:
+    clusterName: minimal-azure
   clusterAutoscaler:
     enabled: true
   cloudProvider:

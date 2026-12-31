@@ -255,7 +255,7 @@ spec:
         - --cloud-config-secret-name=azure-cloud-provider
         - --cloud-provider=azure
         - --cluster-cidr=100.96.0.0/11
-        - --cluster-name=minimal-azure.example.com
+        - --cluster-name=minimal-azure
         - --configure-cloud-routes=false
         - --controllers=*,-cloud-node
         - --enable-dynamic-reloading=true

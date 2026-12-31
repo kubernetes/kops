@@ -20,6 +20,7 @@ spec:
     manageStorageClasses: true
   cloudControllerManager:
     azureNodeManagerImage: mcr.microsoft.com/oss/v2/kubernetes/azure-cloud-node-manager:v1.37.3
+    clusterName: minimal-azure
     configureCloudRoutes: false
     image: mcr.microsoft.com/oss/v2/kubernetes/azure-cloud-controller-manager:v1.37.3
     leaderElection:
