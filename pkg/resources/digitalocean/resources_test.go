@@ -24,6 +24,22 @@ import (
 	"k8s.io/kops/pkg/resources"
 )
 
+func TestDropletLoginSource(t *testing.T) {
+	vm := godo.Droplet{Image: &godo.Image{Distribution: "Ubuntu"}, Networks: &godo.Networks{}}
+	d, err := resources.BuildDump(t.Context(), nil, map[string]*resources.Resource{
+		"vm": {Dumper: dumpDroplet, Obj: vm},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Instances) != 1 {
+		t.Fatalf("got %d instances, want one", len(d.Instances))
+	}
+	if got := d.Instances[0]; got.SSHUser != "root" || got.SSHUserSource != resources.SSHUserProviderDefault {
+		t.Fatalf("expected provider default root, got %+v", got)
+	}
+}
+
 // DigitalOcean SSH keys are account-scoped, so every cluster in an account sees
 // every other cluster's keys. Matching too loosely here deletes keys belonging to
 // live clusters.
