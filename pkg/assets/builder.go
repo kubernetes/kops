@@ -423,7 +423,7 @@ func (a *AssetBuilder) findHash(file *FileAsset) (*hashing.Hash, error) {
 
 	klog.V(2).Infof("asset %q is not well-known, downloading hash", file.CanonicalURL)
 
-	// We now prefer sha256 hashes
+	// We now prefer sha256 hashes, but some projects (gVisor) only publish sha512
 	for backoffSteps := 1; backoffSteps <= 3; backoffSteps++ {
 		// We try first with a short backoff, so we don't
 		// waste too much time looking for files that don't
@@ -434,7 +434,7 @@ func (a *AssetBuilder) findHash(file *FileAsset) (*hashing.Hash, error) {
 			Steps:    backoffSteps,
 		}
 
-		for _, ext := range []string{".sha256", ".sha256sum"} {
+		for _, ext := range []string{".sha256", ".sha256sum", ".sha512"} {
 			for _, mirror := range FindURLMirrors(u.String()) {
 				hashURL := mirror + ext
 				klog.V(3).Infof("Trying to read hash file: %q", hashURL)

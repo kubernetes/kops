@@ -1989,6 +1989,7 @@ func Test_Validate_GVisor(t *testing.T) {
 		inClusterConfig bool
 		enabled         *bool
 		platform        string
+		version         *string
 		expectedErrors  []string
 	}{
 		{
@@ -2023,6 +2024,51 @@ func Test_Validate_GVisor(t *testing.T) {
 			platform:       "bogus",
 			expectedErrors: []string{"Unsupported value::containerd.gvisor.platform"},
 		},
+		{
+			name:    "version",
+			enabled: new(true),
+			version: new("20261116.0"),
+		},
+		{
+			name:    "patch version",
+			enabled: new(true),
+			version: new("20261207.3"),
+		},
+		{
+			name:    "oldest supported version",
+			enabled: new(true),
+			version: new("20260831.0"),
+		},
+		{
+			name:           "version without the release tarball",
+			enabled:        new(true),
+			version:        new("20260817.0"),
+			expectedErrors: []string{"Invalid value::containerd.gvisor.version"},
+		},
+		{
+			name:           "version that moves to newer releases",
+			enabled:        new(true),
+			version:        new("20261116"),
+			expectedErrors: []string{"Invalid value::containerd.gvisor.version"},
+		},
+		{
+			name:           "latest version",
+			enabled:        new(true),
+			version:        new("latest"),
+			expectedErrors: []string{"Invalid value::containerd.gvisor.version"},
+		},
+		{
+			name:           "empty version",
+			enabled:        new(true),
+			version:        new(""),
+			expectedErrors: []string{"Invalid value::containerd.gvisor.version"},
+		},
+		{
+			name:           "version with a path",
+			enabled:        new(true),
+			version:        new("20261116.0/../latest"),
+			expectedErrors: []string{"Invalid value::containerd.gvisor.version"},
+		},
 	}
 	for _, g := range grid {
 		t.Run(g.name, func(t *testing.T) {
@@ -2030,6 +2076,7 @@ func Test_Validate_GVisor(t *testing.T) {
 				GVisor: &kops.GVisorConfig{
 					Enabled:  g.enabled,
 					Platform: g.platform,
+					Version:  g.version,
 				},
 			}
 			errs := validateContainerdConfig(&kops.Cluster{}, containerd, field.NewPath("containerd"), g.inClusterConfig)

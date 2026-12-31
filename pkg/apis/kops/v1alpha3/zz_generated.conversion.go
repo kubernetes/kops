@@ -4480,6 +4480,7 @@ func Convert_kops_GCPNetworkingSpec_To_v1alpha3_GCPNetworkingSpec(in *kops.GCPNe
 func autoConvert_v1alpha3_GVisorConfig_To_kops_GVisorConfig(in *GVisorConfig, out *kops.GVisorConfig, s conversion.Scope) error {
 	out.Enabled = in.Enabled
 	out.Platform = in.Platform
+	out.Version = in.Version
 	return nil
 }
 
@@ -4491,6 +4492,7 @@ func Convert_v1alpha3_GVisorConfig_To_kops_GVisorConfig(in *GVisorConfig, out *k
 func autoConvert_kops_GVisorConfig_To_v1alpha3_GVisorConfig(in *kops.GVisorConfig, out *GVisorConfig, s conversion.Scope) error {
 	out.Enabled = in.Enabled
 	out.Platform = in.Platform
+	out.Version = in.Version
 	return nil
 }
 
