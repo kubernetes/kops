@@ -19,6 +19,7 @@ package distributions
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"k8s.io/klog/v2"
 )
@@ -119,24 +120,56 @@ func (d *Distribution) HasDNF() bool {
 	}
 }
 
-// DefaultUsers returns the name of the system users for this distribution
-func (d *Distribution) DefaultUsers() ([]string, error) {
-	switch d.project {
+// DefaultSSHUser returns the primary login for a known distribution name,
+// cloud image name or Kubernetes Node OSImage. Provider-specific accounts
+// take precedence over this convention.
+func DefaultSSHUser(image string) string {
+	name := strings.ToLower(strings.TrimSpace(image))
+	switch {
+	case strings.HasPrefix(name, "amazon linux "):
+		name = "amazonlinux"
+	case strings.HasPrefix(name, "red hat enterprise linux"):
+		name = "rhel"
+	case strings.HasPrefix(name, "fedora coreos"):
+		return "core"
+	}
+	if i := strings.IndexAny(name, " -_/"); i >= 0 {
+		name = name[:i]
+	}
+	switch name {
+	case "amzn", "al2023", "al2027":
+		name = "amazonlinux"
+	case "fedora":
+		return "fedora"
+	}
+	return primaryUser(name)
+}
+
+func primaryUser(project string) string {
+	switch project {
 	case "debian":
-		return []string{"admin", "root"}, nil
-	case "ubuntu":
-		return []string{"ubuntu", "root"}, nil
-	case "centos":
-		return []string{"centos"}, nil
+		return "admin"
+	case "ubuntu", "centos", "rocky":
+		return project
 	case "rhel", "amazonlinux":
-		return []string{"ec2-user"}, nil
-	case "rocky":
-		return []string{"rocky"}, nil
+		return "ec2-user"
 	case "flatcar":
-		return []string{"core"}, nil
+		return "core"
 	default:
+		return ""
+	}
+}
+
+// DefaultUsers returns the name of the system users for this distribution.
+func (d *Distribution) DefaultUsers() ([]string, error) {
+	user := primaryUser(d.project)
+	if user == "" {
 		return nil, fmt.Errorf("unknown distro %v", d)
 	}
+	if d.IsDebianFamily() {
+		return []string{user, "root"}, nil
+	}
+	return []string{user}, nil
 }
 
 // HasLoopbackEtcResolvConf is true if systemd-resolved has put the loopback address 127.0.0.53 as a nameserver in /etc/resolv.conf
