@@ -1,6 +1,6 @@
 module github.com/kubernetes/kops/tools/metal/dhcp
 
-go 1.27.4
+go 1.27.5
 
 require (
 	google.golang.org/grpc v1.66.0
