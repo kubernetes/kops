@@ -1,7 +1,7 @@
 module k8s.io/kops
 
 // This should be kept in sync with cloudbuild.yaml and the other go.mod files
-go 1.27.4
+go 1.27.5
 
 godebug default=go1.27
 
